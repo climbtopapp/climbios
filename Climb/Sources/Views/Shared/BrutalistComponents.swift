@@ -234,18 +234,17 @@ struct RankRow: View {
             if let onStarTap = onStarTap {
                 let hasIg = instagramHandle != nil && !instagramHandle!.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button(action: onStarTap) {
-                    Image(systemName: "star.fill")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 14, height: 14)
-                        .foregroundColor(hasIg ? .black : ClimbTheme.textMuted)
-                        .frame(width: 32, height: 32)
-                        .background(hasIg ? ClimbTheme.primaryColor : ClimbTheme.bgSecondary)
-                        .opacity(hasIg ? 1.0 : 0.5)
-                        .overlay(
-                            Rectangle()
-                                .stroke(ClimbTheme.borderColor, lineWidth: 2)
-                        )
+                    InstagramLogoView(
+                        size: 15,
+                        color: hasIg ? .black : ClimbTheme.textMuted
+                    )
+                    .frame(width: 32, height: 32)
+                    .background(hasIg ? ClimbTheme.primaryColor : ClimbTheme.bgSecondary)
+                    .opacity(hasIg ? 1.0 : 0.5)
+                    .overlay(
+                        Rectangle()
+                            .stroke(ClimbTheme.borderColor, lineWidth: 2)
+                    )
                 }
                 .buttonStyle(.plain)
             }
@@ -323,79 +322,24 @@ struct GenderFilterTabs: View {
     }
 }
 
-/// Custom In-App Brutalist Unlock Modal
-struct BrutalistUnlockModal: View {
-    let title: String
-    let message: String
-    let cost: Int
-    let availableSteps: Int
-    var confirmTitle: String? = nil
-    let onUnlock: () -> Void
-    let onCancel: () -> Void
+/// Crisp vector Instagram logo mark
+struct InstagramLogoView: View {
+    var size: CGFloat = 16
+    var color: Color = .black
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.6)
-                .ignoresSafeArea()
-                .onTapGesture { onCancel() }
-
-            VStack(spacing: 16) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 36))
-                    .foregroundColor(ClimbTheme.primaryColor)
-
-                Text(title)
-                    .font(ClimbTheme.displayFont(size: 20))
-                    .foregroundColor(ClimbTheme.primaryColor)
-                    .multilineTextAlignment(.center)
-
-                Text(message)
-                    .font(ClimbTheme.bodyFont(size: 14))
-                    .foregroundColor(ClimbTheme.textMain)
-                    .multilineTextAlignment(.center)
-
-                VStack(spacing: 2) {
-                    Text("Your Steps: \(availableSteps)")
-                        .font(ClimbTheme.bodyFont(size: 13))
-                        .fontWeight(.bold)
-                        .foregroundColor(availableSteps < cost ? ClimbTheme.errorColor : ClimbTheme.textMuted)
-
-                    if availableSteps < cost {
-                        Text("Need \(cost - availableSteps) more Steps")
-                            .font(ClimbTheme.bodyFont(size: 11))
-                            .foregroundColor(ClimbTheme.errorColor)
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    Button(action: onCancel) {
-                        Text("Cancel")
-                            .font(ClimbTheme.bodyFont(size: 14))
-                            .fontWeight(.bold)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(BrutalistSmallButtonStyle())
-
-                    Button(action: onUnlock) {
-                        Text(availableSteps < cost ? "Need \(cost) Steps" : (confirmTitle ?? "Unlock (\(cost) Steps)"))
-                            .font(ClimbTheme.bodyFont(size: 14))
-                            .fontWeight(.bold)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(BrutalistPrimaryButtonStyle(isFullWidth: false))
-                    .disabled(availableSteps < cost)
-                    .opacity(availableSteps < cost ? 0.5 : 1.0)
-                }
-                .padding(.top, 4)
-            }
-            .padding(24)
-            .background(ClimbTheme.bgSecondary)
-            .overlay(
-                Rectangle()
-                    .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
-            )
-            .padding(.horizontal, 32)
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .stroke(color, lineWidth: max(1.4, size * 0.11))
+            Circle()
+                .stroke(color, lineWidth: max(1.4, size * 0.11))
+                .frame(width: size * 0.45, height: size * 0.45)
+            Circle()
+                .fill(color)
+                .frame(width: max(2.0, size * 0.13), height: max(2.0, size * 0.13))
+                .offset(x: size * 0.26, y: -size * 0.26)
         }
+        .frame(width: size, height: size)
     }
 }
 
@@ -404,6 +348,7 @@ struct BrutalistInfoModal: View {
     let title: String
     let message: String
     let iconName: String
+    var useInstagramLogo: Bool = false
     let onDismiss: () -> Void
 
     var body: some View {
@@ -413,9 +358,13 @@ struct BrutalistInfoModal: View {
                 .onTapGesture { onDismiss() }
 
             VStack(spacing: 16) {
-                Image(systemName: iconName)
-                    .font(.system(size: 36))
-                    .foregroundColor(ClimbTheme.primaryColor)
+                if useInstagramLogo {
+                    InstagramLogoView(size: 36, color: ClimbTheme.primaryColor)
+                } else {
+                    Image(systemName: iconName)
+                        .font(.system(size: 36))
+                        .foregroundColor(ClimbTheme.primaryColor)
+                }
 
                 Text(title)
                     .font(ClimbTheme.displayFont(size: 20))
@@ -459,11 +408,9 @@ struct BrutalistIgViewModal: View {
                 .onTapGesture { onDismiss() }
 
             VStack(spacing: 16) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 36))
-                    .foregroundColor(ClimbTheme.primaryColor)
+                InstagramLogoView(size: 36, color: ClimbTheme.primaryColor)
 
-                Text("HANDLE REVEALED")
+                Text("INSTAGRAM")
                     .font(ClimbTheme.displayFont(size: 20))
                     .foregroundColor(ClimbTheme.primaryColor)
                     .multilineTextAlignment(.center)

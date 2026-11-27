@@ -20,13 +20,9 @@ struct MashView: View {
 
     @State private var showSafety = false
     @State private var showNotifications = false
-    @State private var showStepsExplainer = false
-    @State private var showIgUnlockModal = false
     @State private var showNoIgModal = false
     @State private var showIgViewModal = false
-    @State private var showClubsUnlockConfirm = false
     @State private var igViewHandle = ""
-    @State private var igUnlockTarget: MatchupProfile?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -87,16 +83,6 @@ struct MashView: View {
                     .buttonStyle(.plain)
 
                     Button(action: {
-                        let isClubsUnlocked = appState.currentProfile?.isUnlocked("clubs") ?? false
-                        if !isClubsUnlocked {
-                            let avail = appState.currentProfile?.availableSteps ?? 0
-                            if avail < 10 {
-                                appState.showToastMessage("Need 10 Steps to unlock Clubs. (You have \(avail) Steps)", type: .error)
-                            } else {
-                                showClubsUnlockConfirm = true
-                            }
-                            return
-                        }
                         if appState.currentClubInfo == nil {
                             appState.showToastMessage("You must join a club first to climb against members.", type: .error)
                             appState.selectedTab = .clubs
@@ -133,28 +119,6 @@ struct MashView: View {
                 Spacer()
             }
             .padding(.top, 16)
-
-            // Steps Counter Bar
-            Button(action: { showStepsExplainer = true }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "shoeprints.fill")
-                        .font(.system(size: 13))
-                        .foregroundColor(ClimbTheme.primaryColor)
-                    Text("\(appState.currentProfile?.availableSteps ?? 0) Steps")
-                        .font(ClimbTheme.bodyFont(size: 13))
-                        .fontWeight(.bold)
-                        .foregroundColor(ClimbTheme.primaryColor)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .background(ClimbTheme.bgSecondary)
-                .overlay(
-                    Rectangle()
-                        .stroke(ClimbTheme.borderColor, lineWidth: 2)
-                )
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 6)
 
             if hasMatchup {
                 // Voting arena
@@ -276,36 +240,6 @@ struct MashView: View {
             NotificationsFeedView()
                 .environmentObject(appState)
         }
-        .sheet(isPresented: $showStepsExplainer) {
-            StepsExplainerSheet()
-                .environmentObject(appState)
-        }
-        .overlay {
-            if showIgUnlockModal, let target = igUnlockTarget, let rawHandle = target.instagramHandle {
-                let clean = rawHandle.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                BrutalistUnlockModal(
-                    title: "REVEAL INSTAGRAM",
-                    message: "Spend 25 Steps to reveal this climber's Instagram handle.",
-                    cost: 25,
-                    availableSteps: appState.currentProfile?.availableSteps ?? 0,
-                    confirmTitle: "Reveal Handle (25 Steps)",
-                    onUnlock: {
-                        showIgUnlockModal = false
-                        Task {
-                            let success = await appState.unlockInstagram(targetUserId: target.id, cost: 25)
-                            if success {
-                                igViewHandle = clean
-                                showIgViewModal = true
-                                await appState.sendProfileViewNotification(targetUserId: target.id)
-                            }
-                        }
-                    },
-                    onCancel: {
-                        showIgUnlockModal = false
-                    }
-                )
-            }
-        }
         .overlay {
             if showIgViewModal {
                 BrutalistIgViewModal(
@@ -325,29 +259,9 @@ struct MashView: View {
                 BrutalistInfoModal(
                     title: "No Instagram Handle",
                     message: "This user has not added an Instagram handle to their profile yet.",
-                    iconName: "star.fill",
+                    iconName: "camera.fill",
+                    useInstagramLogo: true,
                     onDismiss: { showNoIgModal = false }
-                )
-            }
-        }
-        .overlay {
-            if showClubsUnlockConfirm {
-                BrutalistUnlockModal(
-                    title: "JOIN CLUBS",
-                    message: "Access club climbing for 10 Steps.",
-                    cost: 10,
-                    availableSteps: appState.currentProfile?.availableSteps ?? 0,
-                    confirmTitle: "Join Clubs (10 Steps)",
-                    onUnlock: {
-                        showClubsUnlockConfirm = false
-                        Task {
-                            let success = await appState.unlockFeature(id: "clubs", cost: 10)
-                            if success && appState.currentClubInfo == nil {
-                                appState.selectedTab = .clubs
-                            }
-                        }
-                    },
-                    onCancel: { showClubsUnlockConfirm = false }
                 )
             }
         }
@@ -504,18 +418,17 @@ struct MashView: View {
             Button(action: {
                 handleInstagramTap(profile: profile)
             }) {
-                Image(systemName: "star.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 16, height: 16)
-                    .foregroundColor(hasIg ? .black : ClimbTheme.textMuted)
-                    .frame(width: 32, height: 32)
-                    .background(hasIg ? ClimbTheme.primaryColor : ClimbTheme.bgSecondary)
-                    .opacity(hasIg ? 1.0 : 0.5)
-                    .overlay(
-                        Rectangle()
-                            .stroke(ClimbTheme.borderColor, lineWidth: 2)
-                    )
+                InstagramLogoView(
+                    size: 16,
+                    color: hasIg ? .black : ClimbTheme.textMuted
+                )
+                .frame(width: 32, height: 32)
+                .background(hasIg ? ClimbTheme.primaryColor : ClimbTheme.bgSecondary)
+                .opacity(hasIg ? 1.0 : 0.5)
+                .overlay(
+                    Rectangle()
+                        .stroke(ClimbTheme.borderColor, lineWidth: 2)
+                )
             }
             .offset(x: -48, y: 104)
             .rotationEffect(.degrees(-rotation))
@@ -529,19 +442,11 @@ struct MashView: View {
             return
         }
         let clean = rawHandle.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        let isUnlocked = appState.currentProfile?.isInstagramUnlocked(profile.id) ?? false
-        if isUnlocked {
-            igViewHandle = clean
-            showIgViewModal = true
-            Task {
-                await appState.sendProfileViewNotification(targetUserId: profile.id)
-            }
-            return
+        igViewHandle = clean
+        showIgViewModal = true
+        Task {
+            await appState.sendProfileViewNotification(targetUserId: profile.id)
         }
-
-        igUnlockTarget = profile
-        showIgUnlockModal = true
     }
 
     // MARK: - Actions
@@ -608,147 +513,5 @@ struct MashView: View {
             guard let date = date else { return false }
             return date.timeIntervalSince1970 > lastRead
         }.count
-    }
-}
-
-struct StepsExplainerSheet: View {
-    @EnvironmentObject var appState: AppState
-    @StateObject private var storeKit = StoreKitManager.shared
-    @Environment(\.dismiss) var dismiss
-
-    var body: some View {
-        NavigationView {
-            VStack(spacing: 16) {
-                Image(systemName: "shoeprints.fill")
-                    .font(.system(size: 40))
-                    .foregroundColor(ClimbTheme.primaryColor)
-
-                Text("HOW STEPS WORK")
-                    .font(ClimbTheme.displayFont(size: 24))
-                    .foregroundColor(ClimbTheme.primaryColor)
-
-                Text("Earn 1 Step per vote. Spend Steps to access Summit rankings, join clubs, reveal your 0–100 personal grade, and view Instagram handles.")
-                    .font(ClimbTheme.bodyFont(size: 14))
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(ClimbTheme.textMain)
-                    .padding(.horizontal)
-
-                VStack(spacing: 12) {
-                    featureRow(id: "leaderboard", icon: "trophy.fill", title: "Summit", cost: 25)
-                    featureRow(id: "clubs", icon: "person.3.fill", title: "Clubs", cost: 10)
-                    featureRow(id: "grade", icon: "chart.bar.fill", title: "Personal Grade", cost: 75)
-                    featureRow(id: "ranks", icon: "list.number", title: "Official Ranks", cost: 250)
-
-                    HStack {
-                        HStack(spacing: 8) {
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 14))
-                                .foregroundColor(ClimbTheme.primaryColor)
-                            Text("View Instagram")
-                                .font(ClimbTheme.bodyFont(size: 13))
-                                .fontWeight(.bold)
-                        }
-                        Spacer()
-                        Text("25 Steps / profile")
-                            .font(ClimbTheme.bodyFont(size: 12))
-                            .fontWeight(.bold)
-                            .foregroundColor(ClimbTheme.textMuted)
-                    }
-                }
-                .padding(16)
-                .background(ClimbTheme.bgSecondary)
-                .overlay(
-                    Rectangle()
-                        .stroke(ClimbTheme.borderColor, lineWidth: 2)
-                )
-                .padding(.horizontal)
-
-                Spacer()
-
-                // Purchase 100 Steps Button
-                Button(action: {
-                    Task {
-                        let success = await storeKit.purchase100Steps()
-                        if success {
-                            await appState.creditPurchasedSteps(amount: 100)
-                        } else if let err = storeKit.errorMessage {
-                            appState.showToastMessage(err, type: .error)
-                        }
-                    }
-                }) {
-                    HStack(spacing: 8) {
-                        if storeKit.isPurchasingSteps {
-                            ProgressView().tint(.black)
-                        } else {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 14))
-                            Text("Purchase 100 Steps ($0.99)")
-                        }
-                    }
-                }
-                .buttonStyle(BrutalistPrimaryButtonStyle(isFullWidth: true))
-                .disabled(storeKit.isPurchasingSteps)
-                .padding(.horizontal, 24)
-
-                Button(action: { dismiss() }) {
-                    Text("Close")
-                }
-                .buttonStyle(BrutalistSecondaryButtonStyle())
-                .padding(.horizontal, 24)
-                .padding(.bottom, 20)
-            }
-            .padding(.top, 24)
-            .background(ClimbTheme.bgPrimary)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                        .foregroundColor(ClimbTheme.textMuted)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func featureRow(id: String, icon: String, title: String, cost: Int) -> some View {
-        let isUnlocked = appState.currentProfile?.isUnlocked(id) ?? false
-        HStack {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 14))
-                    .foregroundColor(ClimbTheme.primaryColor)
-                Text(title)
-                    .font(ClimbTheme.bodyFont(size: 13))
-                    .fontWeight(.bold)
-            }
-            Spacer()
-            if isUnlocked {
-                HStack(spacing: 4) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("Active")
-                        .font(ClimbTheme.bodyFont(size: 12))
-                        .fontWeight(.bold)
-                        .foregroundColor(.green)
-                }
-            } else {
-                let actionText: String = {
-                    switch id {
-                    case "leaderboard": return "Enter (\(cost))"
-                    case "clubs": return "Join (\(cost))"
-                    case "grade": return "Reveal (\(cost))"
-                    case "ranks": return "View (\(cost))"
-                    default: return "Get (\(cost))"
-                    }
-                }()
-                Button(action: {
-                    Task { _ = await appState.unlockFeature(id: id, cost: cost) }
-                }) {
-                    Text(actionText)
-                        .font(ClimbTheme.bodyFont(size: 12))
-                        .fontWeight(.bold)
-                }
-                .buttonStyle(BrutalistSmallButtonStyle())
-            }
-        }
     }
 }

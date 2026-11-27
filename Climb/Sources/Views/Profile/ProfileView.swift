@@ -1,26 +1,37 @@
 import SwiftUI
 
-/// Profile / Me screen
-/// Matches the web's screen-profile
+/// Reworked "Me" tab: Personal Grade, Rankings, and Regional Vote Insights
+/// Gated behind the $0.99 Personal Grade StoreKit 2 paywall (Product ID: "grade", Apple ID: "6792864994")
+/// Settings remains accessible in the top header so all users can manage profile, Dark Mode, Instagram handle, and Account Deletion.
 struct ProfileView: View {
     @EnvironmentObject var appState: AppState
     @StateObject private var storeKit = StoreKitManager.shared
 
     @State private var rankStats: UserRankStats?
-    @State private var isLoadingProfile = false
-    @State private var showStepsExplainer = false
-    @State private var showGradeConfirm = false
-    @State private var showRanksConfirm = false
-    @State private var showStarredSheet = false
+    @State private var regionalStats: [RegionalVoteStat] = []
+    @State private var isLoadingData = false
     @State private var instagramHandle = ""
     @State private var isSavingIg = false
 
+    private var hasAccess: Bool {
+        storeKit.isGradePurchased || (appState.currentProfile?.hasGradePass ?? false)
+    }
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                profileCard
+            VStack(spacing: 16) {
+                // Always-visible top user header with Settings button (Guideline 5.1.1(v) compliant)
+                topProfileHeader
+
+                if hasAccess {
+                    unlockedDashboard
+                } else {
+                    paywallView
+                }
             }
-            .padding(24)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ClimbTheme.bgPrimary)
@@ -28,192 +39,563 @@ struct ProfileView: View {
             SettingsView()
                 .environmentObject(appState)
         }
-        .sheet(isPresented: $showStepsExplainer) {
-            StepsExplainerSheet()
-        }
-        .sheet(isPresented: $showStarredSheet) {
-            StarredClimbersSheet()
-                .environmentObject(appState)
-        }
-        .overlay {
-            if showGradeConfirm {
-                BrutalistUnlockModal(
-                    title: "REVEAL PERSONAL GRADE",
-                    message: "Reveal your rating on a 0–100 scale for 75 Steps.",
-                    cost: 75,
-                    availableSteps: appState.currentProfile?.availableSteps ?? 0,
-                    confirmTitle: "Reveal Grade (75 Steps)",
-                    onUnlock: {
-                        showGradeConfirm = false
-                        Task { _ = await appState.unlockFeature(id: "grade", cost: 75) }
-                    },
-                    onCancel: { showGradeConfirm = false }
-                )
-            }
-        }
-        .overlay {
-            if showRanksConfirm {
-                BrutalistUnlockModal(
-                    title: "REVEAL RANKS",
-                    message: "Reveal your exact Global, Regional, and Club ranks for 250 Steps.",
-                    cost: 250,
-                    availableSteps: appState.currentProfile?.availableSteps ?? 0,
-                    confirmTitle: "Reveal Ranks (250 Steps)",
-                    onUnlock: {
-                        showRanksConfirm = false
-                        Task { _ = await appState.unlockFeature(id: "ranks", cost: 250) }
-                    },
-                    onCancel: { showRanksConfirm = false }
-                )
-            }
-        }
         .task {
-            await loadProfile()
-            instagramHandle = appState.currentProfile?.instagramHandle?.replacingOccurrences(of: "@", with: "") ?? ""
-            let hasSeen = UserDefaults.standard.bool(forKey: "has_seen_steps_explainer")
-            if !hasSeen {
-                UserDefaults.standard.set(true, forKey: "has_seen_steps_explainer")
-                showStepsExplainer = true
+            await loadData()
+        }
+        .onChange(of: storeKit.isGradePurchased) { _, purchased in
+            if purchased {
+                Task {
+                    await appState.syncGradePurchaseToProfile()
+                    await loadUnlockedAnalytics()
+                }
             }
         }
     }
 
-    private var profileCard: some View {
-        VStack(spacing: 0) {
-            // Profile header
-            VStack(spacing: 8) {
-                // Avatar
-                AsyncImage(url: URL(string: appState.currentProfile?.avatarUrl ?? "")) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        Rectangle().fill(ClimbTheme.bgPrimary)
-                    }
+    // MARK: - Top Header (Always Accessible)
+
+    private var topProfileHeader: some View {
+        HStack(spacing: 12) {
+            AsyncImage(url: URL(string: appState.currentProfile?.avatarUrl ?? "")) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Rectangle().fill(ClimbTheme.bgPrimary)
                 }
-                .frame(width: 110, height: 110)
-                .clipped()
-                .overlay(
-                    Rectangle()
-                        .stroke(ClimbTheme.primaryColor, lineWidth: ClimbTheme.borderWidth)
-                )
+            }
+            .frame(width: 54, height: 54)
+            .clipped()
+            .overlay(
+                Rectangle()
+                    .stroke(ClimbTheme.borderColor, lineWidth: 2)
+            )
 
-                // Name
+            VStack(alignment: .leading, spacing: 2) {
                 Text(appState.currentProfile?.firstName ?? maskEmail(appState.currentProfile?.email))
-                    .font(ClimbTheme.displayFont(size: 28))
+                    .font(ClimbTheme.displayFont(size: 20))
                     .foregroundColor(ClimbTheme.textMain)
+                    .lineLimit(1)
 
-                // Region
                 Text("Region: \(appState.currentProfile?.state ?? "Unknown")")
+                    .font(ClimbTheme.bodyFont(size: 12))
+                    .foregroundColor(ClimbTheme.textMuted)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            Button(action: { appState.showSettings = true }) {
+                HStack(spacing: 5) {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 13))
+                    Text("Settings")
+                }
+            }
+            .buttonStyle(BrutalistSmallButtonStyle())
+        }
+        .padding(14)
+        .background(ClimbTheme.bgSecondary)
+        .overlay(
+            Rectangle()
+                .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
+        )
+    }
+
+    // MARK: - Paywall ($0.99 Personal Grade)
+
+    private var paywallView: some View {
+        VStack(spacing: 18) {
+            // Hero Badge
+            VStack(spacing: 10) {
+                ZStack {
+                    Rectangle()
+                        .fill(ClimbTheme.primaryColor)
+                        .frame(width: 56, height: 56)
+                        .overlay(
+                            Rectangle()
+                                .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
+                        )
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundColor(ClimbTheme.primaryButtonText)
+                }
+
+                Text("PERSONAL GRADE")
+                    .font(ClimbTheme.logoFont(size: 40))
+                    .foregroundColor(ClimbTheme.primaryColor)
+                    .shadow(color: .black, radius: 0, x: 2, y: 2)
+
+                Text("Unlock your complete Climb Report — see your 0–100 grade, live rankings, and which regions vote you highest and lowest.")
                     .font(ClimbTheme.bodyFont(size: 13))
                     .foregroundColor(ClimbTheme.textMuted)
-
-                // Settings button
-                Button(action: { appState.showSettings = true }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 12))
-                        Text("Settings")
-                    }
-                }
-                .buttonStyle(BrutalistSmallButtonStyle())
-                .padding(.top, 4)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
             }
-            .padding(.bottom, 24)
 
-            // Stats grid
-            HStack(spacing: 16) {
-                let avail = appState.currentProfile?.availableSteps ?? 0
-                let isGradeUnlocked = appState.currentProfile?.isUnlocked("grade") ?? false
-
-                Button(action: {
-                    if !isGradeUnlocked {
-                        if avail < 75 {
-                            appState.showToastMessage("Need 75 Steps to reveal Personal Grade (you have \(avail) Steps).", type: .error)
-                        } else {
-                            showGradeConfirm = true
-                        }
-                    }
-                }) {
-                    statBox(value: isGradeUnlocked ? eloToGrade(appState.currentProfile?.elo) : "75 Steps", label: "Personal Grade", isLocked: !isGradeUnlocked)
-                }
-                .buttonStyle(.plain)
-
-                Button(action: {
-                    showStepsExplainer = true
-                }) {
-                    statBox(value: "\(avail)", label: "Steps", isLocked: false)
-                }
-                .buttonStyle(.plain)
+            // Preview Cards
+            VStack(spacing: 10) {
+                paywallFeatureRow(
+                    icon: "chart.bar.fill",
+                    title: "Personal Grade (0–100)",
+                    subtitle: "Exact rating score based on head-to-head votes",
+                    lockedBadge: "? / 100"
+                )
+                paywallFeatureRow(
+                    icon: "trophy.fill",
+                    title: "Your Official Rankings",
+                    subtitle: "Global, Regional, and Club leaderboard positions",
+                    lockedBadge: "#?"
+                )
+                paywallFeatureRow(
+                    icon: "map.fill",
+                    title: "Regional Vote Insights",
+                    subtitle: "See which regions vote you most & least highly",
+                    lockedBadge: "TOP / LOW"
+                )
             }
-            .padding(.bottom, 12)
 
-            // Purchase 100 Steps Button
+            // Price Tag
+            VStack(spacing: 4) {
+                Text(storeKit.gradeProduct?.displayPrice ?? "$0.99")
+                    .font(ClimbTheme.displayFont(size: 40))
+                    .foregroundColor(ClimbTheme.accentColor)
+                    .shadow(color: .black, radius: 0, x: 2, y: 2)
+
+                Text("One-time purchase • Lifetime access")
+                    .font(ClimbTheme.bodyFont(size: 12))
+                    .fontWeight(.bold)
+                    .foregroundColor(ClimbTheme.textMuted)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+            .background(ClimbTheme.bgPrimary)
+            .overlay(
+                Rectangle()
+                    .stroke(ClimbTheme.borderColor, lineWidth: 2)
+            )
+
+            if let errorMsg = storeKit.errorMessage {
+                Text(errorMsg)
+                    .font(ClimbTheme.bodyFont(size: 12))
+                    .fontWeight(.bold)
+                    .foregroundColor(ClimbTheme.errorColor)
+                    .multilineTextAlignment(.center)
+            }
+
+            // Purchase CTA
             Button(action: {
                 Task {
-                    let success = await storeKit.purchase100Steps()
+                    let success = await storeKit.purchaseGrade()
                     if success {
-                        await appState.creditPurchasedSteps(amount: 100)
-                    } else if let err = storeKit.errorMessage {
-                        appState.showToastMessage(err, type: .error)
+                        await appState.syncGradePurchaseToProfile()
+                        await loadUnlockedAnalytics()
+                        appState.showToastMessage("Personal Grade unlocked!", type: .success)
                     }
                 }
             }) {
                 HStack(spacing: 8) {
-                    if storeKit.isPurchasingSteps {
-                        ProgressView().tint(.black)
+                    if storeKit.isLoading {
+                        ProgressView().tint(ClimbTheme.primaryButtonText)
                     } else {
-                        Image(systemName: "plus.circle.fill")
+                        Image(systemName: "lock.open.fill")
                             .font(.system(size: 14))
-                        Text("Purchase 100 Steps ($0.99)")
+                        Text("Unlock Personal Grade (\(storeKit.gradeProduct?.displayPrice ?? "$0.99"))")
                     }
-                }
-            }
-            .buttonStyle(BrutalistSecondaryButtonStyle(isFullWidth: true))
-            .disabled(storeKit.isPurchasingSteps)
-            .padding(.bottom, 24)
-
-            // Rankings section
-            ranksSection
-                .onTapGesture {
-                    let isRanksUnlocked = appState.currentProfile?.isUnlocked("ranks") ?? false
-                    if !isRanksUnlocked {
-                        let avail = appState.currentProfile?.availableSteps ?? 0
-                        if avail < 250 {
-                            appState.showToastMessage("Need 250 Steps to reveal Official Ranks (you have \(avail) Steps).", type: .error)
-                        } else {
-                            showRanksConfirm = true
-                        }
-                    }
-                }
-
-            // Instagram Handle Card
-            instagramCard
-
-            // Starred Climbers Card
-            starredClimbersCard
-
-            // Share Profile button
-            Button(action: shareProfile) {
-                HStack(spacing: 8) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 16))
-                    Text("Share Profile")
                 }
             }
             .buttonStyle(BrutalistPrimaryButtonStyle(isFullWidth: true))
-            .padding(.top, 16)
+            .disabled(storeKit.isLoading)
+
+            // Restore Purchases (Required by App Store Review Guidelines 3.1.1)
+            Button("Restore Purchases") {
+                Task {
+                    await storeKit.restorePurchases()
+                    if storeKit.isGradePurchased {
+                        await appState.syncGradePurchaseToProfile()
+                        await loadUnlockedAnalytics()
+                        appState.showToastMessage("Personal Grade restored!", type: .success)
+                    } else if let err = storeKit.errorMessage {
+                        appState.showToastMessage(err, type: .error)
+                    } else {
+                        appState.showToastMessage("No previous Personal Grade purchase found.", type: .info)
+                    }
+                }
+            }
+            .font(ClimbTheme.bodyFont(size: 13))
+            .fontWeight(.bold)
+            .foregroundColor(ClimbTheme.textMuted)
+            .disabled(storeKit.isLoading)
+            .padding(.top, 2)
         }
-        .brutalistCard(padding: 24)
+        .brutalistCard(padding: 20)
     }
 
-    private var instagramCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Instagram Handle")
-                .font(ClimbTheme.bodyFont(size: 12))
+    private func paywallFeatureRow(icon: String, title: String, subtitle: String, lockedBadge: String) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Rectangle()
+                    .fill(ClimbTheme.primaryLight)
+                    .frame(width: 38, height: 38)
+                    .overlay(
+                        Rectangle()
+                            .stroke(ClimbTheme.borderColor, lineWidth: 2)
+                    )
+                Image(systemName: icon)
+                    .font(.system(size: 16))
+                    .foregroundColor(ClimbTheme.accentColor)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(ClimbTheme.bodyFont(size: 14))
+                    .fontWeight(.bold)
+                    .foregroundColor(ClimbTheme.textMain)
+                Text(subtitle)
+                    .font(ClimbTheme.bodyFont(size: 11))
+                    .foregroundColor(ClimbTheme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer()
+
+            Text(lockedBadge)
+                .font(ClimbTheme.displayFont(size: 12))
+                .foregroundColor(ClimbTheme.textMuted)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(ClimbTheme.bgPrimary)
+                .overlay(
+                    Rectangle()
+                        .stroke(ClimbTheme.borderColor, lineWidth: 1.5)
+                )
+        }
+        .padding(10)
+        .background(ClimbTheme.bgPrimary.opacity(0.6))
+        .overlay(
+            Rectangle()
+                .stroke(ClimbTheme.borderColor, lineWidth: 2)
+        )
+    }
+
+    // MARK: - Unlocked Analytics Dashboard
+
+    private var unlockedDashboard: some View {
+        VStack(spacing: 16) {
+            personalGradeHeroCard
+            rankingsCard
+            regionalInsightsCard
+            instagramQuickCard
+            shareProfileButton
+        }
+    }
+
+    private var numericScore: Int {
+        guard let elo = appState.currentProfile?.elo else { return 80 }
+        return min(100, max(1, Int((80.0 + (elo - 1200.0) * 0.04).rounded())))
+    }
+
+    private var totalRegionalVotesReceived: Int {
+        regionalStats.reduce(0) { $0 + $1.totalVotes }
+    }
+
+    private var overallWinRateDisplay: String {
+        let total = totalRegionalVotesReceived
+        guard total > 0 else { return "--" }
+        let wins = regionalStats.reduce(0) { $0 + $1.wins }
+        let pct = (Double(wins) / Double(total)) * 100.0
+        return String(format: "%.0f%%", pct)
+    }
+
+    private var personalGradeHeroCard: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text("PERSONAL GRADE")
+                    .font(ClimbTheme.bodyFont(size: 14))
+                    .fontWeight(.bold)
+                    .foregroundColor(ClimbTheme.primaryColor)
+                    .tracking(1)
+                Spacer()
+                Text("OUT OF 100")
+                    .font(ClimbTheme.bodyFont(size: 11))
+                    .fontWeight(.bold)
+                    .foregroundColor(ClimbTheme.textMuted)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("\(numericScore)")
+                    .font(ClimbTheme.displayFont(size: 56))
+                    .foregroundColor(ClimbTheme.textMain)
+                    .shadow(color: ClimbTheme.primaryColor, radius: 0, x: 3, y: 3)
+
+                Text("/ 100")
+                    .font(ClimbTheme.displayFont(size: 22))
+                    .foregroundColor(ClimbTheme.textMuted)
+
+                Spacer()
+
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("WIN RATE")
+                        .font(ClimbTheme.bodyFont(size: 10))
+                        .fontWeight(.bold)
+                        .foregroundColor(ClimbTheme.textMuted)
+                    Text(overallWinRateDisplay)
+                        .font(ClimbTheme.displayFont(size: 20))
+                        .foregroundColor(ClimbTheme.accentColor)
+                }
+            }
+
+            // Brutalist progress meter
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Rectangle()
+                        .fill(ClimbTheme.bgPrimary)
+                    Rectangle()
+                        .fill(ClimbTheme.primaryColor)
+                        .frame(width: max(6, geo.size.width * CGFloat(numericScore) / 100.0))
+                }
+            }
+            .frame(height: 16)
+            .overlay(
+                Rectangle()
+                    .stroke(ClimbTheme.borderColor, lineWidth: 2)
+            )
+        }
+        .brutalistCard(padding: 20)
+    }
+
+    private var rankingsCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("YOUR RANKINGS")
+                .font(ClimbTheme.bodyFont(size: 15))
                 .fontWeight(.bold)
                 .foregroundColor(ClimbTheme.primaryColor)
-                .textCase(.uppercase)
                 .tracking(1)
+                .padding(.bottom, 8)
+
+            Rectangle()
+                .fill(ClimbTheme.borderColor)
+                .frame(height: 2)
+                .padding(.bottom, 12)
+
+            rankRow(icon: "globe", label: "Global Rank", value: globalRankDisplay)
+
+            Rectangle()
+                .fill(ClimbTheme.borderColor)
+                .frame(height: 2)
+                .padding(.vertical, 8)
+                .opacity(0.25)
+
+            rankRow(icon: "mappin.circle.fill", label: "Region Rank", value: stateRankDisplay)
+
+            Rectangle()
+                .fill(ClimbTheme.borderColor)
+                .frame(height: 2)
+                .padding(.vertical, 8)
+                .opacity(0.25)
+
+            rankRow(icon: "person.3.fill", label: "Club Rank", value: clubRankDisplay)
+        }
+        .brutalistCard(padding: 20)
+    }
+
+    private func rankRow(icon: String, label: String, value: String) -> some View {
+        HStack {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 14))
+                    .foregroundColor(ClimbTheme.accentColor)
+                Text(label)
+                    .font(ClimbTheme.bodyFont(size: 14))
+                    .foregroundColor(ClimbTheme.textMuted)
+            }
+            Spacer()
+            Text(value)
+                .font(ClimbTheme.displayFont(size: 16))
+                .foregroundColor(ClimbTheme.textMain)
+        }
+        .padding(.vertical, 2)
+    }
+
+    // MARK: - Regional Insights Card
+
+    private var highestRatedRegion: RegionalVoteStat? {
+        let minSample = regionalStats.filter { $0.totalVotes >= 3 }
+        let pool = minSample.isEmpty ? regionalStats : minSample
+        return pool.max { a, b in
+            if a.winRate != b.winRate { return a.winRate < b.winRate }
+            return a.wins < b.wins
+        }
+    }
+
+    private var lowestRatedRegion: RegionalVoteStat? {
+        guard regionalStats.count >= 2 else { return nil }
+        let minSample = regionalStats.filter { $0.totalVotes >= 3 }
+        let pool = minSample.count >= 2 ? minSample : regionalStats
+        return pool.min { a, b in
+            if a.winRate != b.winRate { return a.winRate < b.winRate }
+            return a.losses > b.losses
+        }
+    }
+
+    private var regionalInsightsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("REGIONAL VOTE INSIGHTS")
+                    .font(ClimbTheme.bodyFont(size: 15))
+                    .fontWeight(.bold)
+                    .foregroundColor(ClimbTheme.primaryColor)
+                    .tracking(1)
+
+                Text("Which regions vote you most highly and least highly")
+                    .font(ClimbTheme.bodyFont(size: 12))
+                    .foregroundColor(ClimbTheme.textMuted)
+            }
+
+            if isLoadingData {
+                HStack {
+                    Spacer()
+                    ProgressView().tint(ClimbTheme.accentColor)
+                    Spacer()
+                }
+                .padding(.vertical, 20)
+            } else if regionalStats.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "map")
+                        .font(.system(size: 28))
+                        .foregroundColor(ClimbTheme.textMuted)
+                    Text("No Regional Data Yet")
+                        .font(ClimbTheme.bodyFont(size: 14))
+                        .fontWeight(.bold)
+                        .foregroundColor(ClimbTheme.textMain)
+                    Text("As users across different regions vote on your photo, your highest and lowest voting regions will appear here.")
+                        .font(ClimbTheme.bodyFont(size: 12))
+                        .foregroundColor(ClimbTheme.textMuted)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+            } else {
+                // Highlight Boxes: Highest & Lowest
+                HStack(spacing: 12) {
+                    if let top = highestRatedRegion {
+                        regionHighlightBox(
+                            title: "MOST HIGHLY",
+                            icon: "arrow.up.right",
+                            stat: top,
+                            accent: ClimbTheme.successColor
+                        )
+                    }
+
+                    if let low = lowestRatedRegion {
+                        regionHighlightBox(
+                            title: "LEAST HIGHLY",
+                            icon: "arrow.down.right",
+                            stat: low,
+                            accent: ClimbTheme.errorColor
+                        )
+                    }
+                }
+
+                Rectangle()
+                    .fill(ClimbTheme.borderColor)
+                    .frame(height: 2)
+                    .opacity(0.25)
+
+                // Full Breakdown List
+                VStack(spacing: 10) {
+                    ForEach(regionalStats) { stat in
+                        VStack(spacing: 4) {
+                            HStack {
+                                Text(stat.region)
+                                    .font(ClimbTheme.bodyFont(size: 13))
+                                    .fontWeight(.bold)
+                                    .foregroundColor(ClimbTheme.textMain)
+                                    .lineLimit(1)
+
+                                Spacer()
+
+                                Text("\(stat.wins)W - \(stat.losses)L")
+                                    .font(ClimbTheme.bodyFont(size: 11))
+                                    .foregroundColor(ClimbTheme.textMuted)
+
+                                Text(String(format: "%.0f%%", stat.winRate))
+                                    .font(ClimbTheme.displayFont(size: 13))
+                                    .foregroundColor(ClimbTheme.accentColor)
+                                    .frame(width: 44, alignment: .trailing)
+                            }
+
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Rectangle()
+                                        .fill(ClimbTheme.bgPrimary)
+                                    Rectangle()
+                                        .fill(stat.winRate >= 50 ? ClimbTheme.successColor.opacity(0.85) : ClimbTheme.errorColor.opacity(0.85))
+                                        .frame(width: max(4, geo.size.width * CGFloat(min(100, max(0, stat.winRate))) / 100.0))
+                                }
+                            }
+                            .frame(height: 8)
+                            .overlay(
+                                Rectangle()
+                                    .stroke(ClimbTheme.borderColor, lineWidth: 1)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        .brutalistCard(padding: 20)
+    }
+
+    private func regionHighlightBox(title: String, icon: String, stat: RegionalVoteStat, accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(accent)
+                Text(title)
+                    .font(ClimbTheme.bodyFont(size: 10))
+                    .fontWeight(.bold)
+                    .foregroundColor(accent)
+                    .tracking(0.5)
+            }
+
+            Text(stat.region)
+                .font(ClimbTheme.displayFont(size: 15))
+                .foregroundColor(ClimbTheme.textMain)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(String(format: "%.0f%%", stat.winRate))
+                    .font(ClimbTheme.displayFont(size: 22))
+                    .foregroundColor(ClimbTheme.textMain)
+                Text("(\(stat.totalVotes) votes)")
+                    .font(ClimbTheme.bodyFont(size: 10))
+                    .foregroundColor(ClimbTheme.textMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(ClimbTheme.bgPrimary)
+        .overlay(
+            Rectangle()
+                .stroke(accent, lineWidth: 2)
+        )
+    }
+
+    // MARK: - Instagram Handle & Share
+
+    private var instagramQuickCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                InstagramLogoView(size: 13, color: ClimbTheme.primaryColor)
+                Text("Instagram Handle")
+                    .font(ClimbTheme.bodyFont(size: 12))
+                    .fontWeight(.bold)
+                    .foregroundColor(ClimbTheme.primaryColor)
+                    .textCase(.uppercase)
+                    .tracking(1)
+            }
 
             HStack(spacing: 8) {
                 HStack(spacing: 2) {
@@ -225,6 +607,7 @@ struct ProfileView: View {
 
                     TextField("yourusername", text: $instagramHandle)
                         .font(ClimbTheme.bodyFont(size: 14))
+                        .foregroundColor(ClimbTheme.textMain)
                         .textInputAutocapitalization(.never)
                         .disableAutocorrection(true)
                         .padding(.vertical, 8)
@@ -245,7 +628,7 @@ struct ProfileView: View {
                     }
                 }) {
                     if isSavingIg {
-                        ProgressView().tint(.black)
+                        ProgressView().tint(ClimbTheme.textMain)
                     } else {
                         Text("Save")
                             .font(ClimbTheme.bodyFont(size: 13))
@@ -255,204 +638,33 @@ struct ProfileView: View {
                 .buttonStyle(BrutalistSmallButtonStyle())
                 .disabled(isSavingIg)
             }
-
-            let claimed = appState.currentProfile?.claimedIgBonus ?? false
-            if !claimed {
-                Text("+50 STEPS • Save your Instagram handle to claim bonus Steps.")
-                    .font(ClimbTheme.bodyFont(size: 12))
-                    .fontWeight(.bold)
-                    .foregroundColor(ClimbTheme.primaryColor)
-            }
         }
-        .padding(14)
-        .background(ClimbTheme.bgSecondary)
-        .overlay(
-            Rectangle()
-                .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
-        )
-        .padding(.top, 16)
+        .brutalistCard(padding: 16)
     }
 
-    private var starredClimbersCard: some View {
-        let count = appState.currentProfile?.unlockedInstagrams?.count ?? 0
-        return HStack(spacing: 12) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Rectangle()
-                        .fill(ClimbTheme.primaryColor)
-                        .frame(width: 36, height: 36)
-                        .overlay(
-                            Rectangle()
-                                .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
-                        )
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(.black)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("STARRED CLIMBERS")
-                        .font(ClimbTheme.bodyFont(size: 13))
-                        .fontWeight(.bold)
-                        .foregroundColor(ClimbTheme.textMain)
-                        .tracking(0.5)
-
-                    Text("\(count) \(count == 1 ? "profile" : "profiles") unlocked")
-                        .font(ClimbTheme.bodyFont(size: 12))
-                        .foregroundColor(ClimbTheme.textMuted)
-                }
-            }
-
-            Spacer()
-
-            Button(action: {
-                showStarredSheet = true
-            }) {
-                Text("View")
-                    .font(ClimbTheme.bodyFont(size: 13))
-                    .fontWeight(.bold)
-            }
-            .buttonStyle(BrutalistSmallButtonStyle())
-        }
-        .padding(14)
-        .background(ClimbTheme.bgSecondary)
-        .overlay(
-            Rectangle()
-                .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
-        )
-        .padding(.top, 16)
-    }
-
-    private var gradeDisplay: String {
-        let votes = appState.currentProfile?.votesCast ?? 0
-        if votes < 100 {
-            return "\(100 - votes) more"
-        }
-        return eloToGrade(appState.currentProfile?.elo)
-    }
-
-    @ViewBuilder
-    private func statBox(value: String, label: String, isLocked: Bool = false) -> some View {
-        VStack(spacing: 2) {
-            if isLocked {
-                HStack(spacing: 4) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 14))
-                        .foregroundColor(ClimbTheme.accentColor)
-                    Text(value)
-                        .font(ClimbTheme.displayFont(size: 18))
-                        .foregroundColor(ClimbTheme.accentColor)
-                        .shadow(color: .black, radius: 0, x: 1, y: 1)
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
-                }
-            } else {
-                Text(value)
-                    .font(ClimbTheme.displayFont(size: 24))
-                    .foregroundColor(ClimbTheme.textMain)
-                    .shadow(color: .black, radius: 0, x: 1, y: 1)
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-            }
-
-            Text(label)
-                .font(ClimbTheme.bodyFont(size: 12))
-                .fontWeight(.bold)
-                .foregroundColor(ClimbTheme.textMuted)
-                .textCase(.uppercase)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(14)
-        .background(ClimbTheme.bgSecondary)
-        .overlay(
-            Rectangle()
-                .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
-        )
-    }
-
-    private var ranksSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("YOUR RANKINGS")
-                .font(ClimbTheme.bodyFont(size: 16))
-                .fontWeight(.bold)
-                .foregroundColor(ClimbTheme.primaryColor)
-                .textCase(.uppercase)
-                .padding(.bottom, 8)
-
-            Rectangle()
-                .fill(ClimbTheme.borderColor)
-                .frame(height: 2)
-                .padding(.bottom, 12)
-
-            rankItem(icon: "globe", label: "Global Rank", value: globalRankDisplay)
-
-            Rectangle()
-                .fill(ClimbTheme.borderColor)
-                .frame(height: 2)
-                .padding(.vertical, 8)
-                .opacity(0.3)
-
-            rankItem(icon: "mappin.circle.fill", label: "Region Rank", value: stateRankDisplay)
-
-            Rectangle()
-                .fill(ClimbTheme.borderColor)
-                .frame(height: 2)
-                .padding(.vertical, 8)
-                .opacity(0.3)
-
-            rankItem(icon: "person.3.fill", label: "Club Rank", value: clubRankDisplay)
-        }
-        .padding(16)
-        .background(ClimbTheme.bgSecondary)
-        .overlay(
-            Rectangle()
-                .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
-        )
-    }
-
-    @ViewBuilder
-    private func rankItem(icon: String, label: String, value: String) -> some View {
-        let isRanksUnlocked = appState.currentProfile?.isUnlocked("ranks") ?? false
-        HStack {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 14))
-                    .foregroundColor(ClimbTheme.textMuted)
-                Text(label)
-                    .font(ClimbTheme.bodyFont(size: 14))
-                    .foregroundColor(ClimbTheme.textMuted)
-            }
-            Spacer()
-            if !isRanksUnlocked {
-                HStack(spacing: 4) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 12))
-                        .foregroundColor(ClimbTheme.accentColor)
-                    Text("250 Steps")
-                        .font(ClimbTheme.bodyFont(size: 14))
-                        .fontWeight(.bold)
-                        .foregroundColor(ClimbTheme.accentColor)
-                }
-            } else {
-                Text(value)
-                    .font(ClimbTheme.bodyFont(size: 14))
-                    .fontWeight(.bold)
-                    .foregroundColor(ClimbTheme.textMain)
+    private var shareProfileButton: some View {
+        Button(action: shareProfile) {
+            HStack(spacing: 8) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 16))
+                Text("Share Profile")
             }
         }
-        .padding(.vertical, 4)
+        .buttonStyle(BrutalistPrimaryButtonStyle(isFullWidth: true))
     }
+
+    // MARK: - Helpers
 
     private var globalRankDisplay: String {
         if let stats = rankStats, let r = stats.globalRank, let t = stats.totalGlobal, t > 0 {
-            return "\(r) / \(t)"
+            return "#\(r) / \(t)"
         }
         return "--"
     }
 
     private var stateRankDisplay: String {
         if let stats = rankStats, let r = stats.stateRank, let t = stats.totalState, t > 0 {
-            return "\(r) / \(t)"
+            return "#\(r) / \(t)"
         }
         return "--"
     }
@@ -460,28 +672,36 @@ struct ProfileView: View {
     private var clubRankDisplay: String {
         guard appState.currentClubInfo != nil else { return "No Club" }
         if let myIndex = appState.currentClubMembers.firstIndex(where: { $0.userId == appState.currentUser?.id }) {
-            return "\(myIndex + 1) / \(appState.currentClubMembers.count)"
+            return "#\(myIndex + 1) / \(appState.currentClubMembers.count)"
         }
         return "--"
     }
 
-    // MARK: - Actions
-
-    private func loadProfile() async {
-        isLoadingProfile = true
+    private func loadData() async {
         await appState.fetchUserProfile()
-        rankStats = await appState.loadUserRanks()
-        isLoadingProfile = false
+        instagramHandle = appState.currentProfile?.instagramHandle?.replacingOccurrences(of: "@", with: "") ?? ""
+        if hasAccess {
+            await loadUnlockedAnalytics()
+        }
+    }
+
+    private func loadUnlockedAnalytics() async {
+        isLoadingData = true
+        async let ranksTask = appState.loadUserRanks()
+        async let regionsTask = appState.loadRegionalVoteStats()
+        rankStats = await ranksTask
+        regionalStats = await regionsTask
+        isLoadingData = false
     }
 
     private func shareProfile() {
         guard let profile = appState.currentProfile else { return }
 
         let firstName = profile.firstName ?? "A climber"
-        let eloGrade = gradeDisplay
+        let eloGrade = eloToGrade(profile.elo)
         let globalRank = globalRankDisplay
 
-        let shareText = "Check out \(firstName)'s profile on Climb! Current Grade: \(eloGrade) (Global Rank: #\(globalRank)). Join Climb to step up and make your way to the top!\n\nhttps://climb.side-eye.xyz"
+        let shareText = "Check out \(firstName)'s profile on Climb! Personal Grade: \(eloGrade) (Global Rank: \(globalRank)). Join Climb to step up and make your way to the top!\n\nhttps://climb.side-eye.xyz"
 
         let activityVC = UIActivityViewController(
             activityItems: [shareText],
@@ -492,301 +712,5 @@ struct ProfileView: View {
            let rootVC = windowScene.windows.first?.rootViewController {
             rootVC.present(activityVC, animated: true)
         }
-    }
-}
-
-/// Purchase sheet modal for unlocking Personal Grade via StoreKit 2
-struct PersonalGradePurchaseSheet: View {
-    @ObservedObject var storeKit: StoreKitManager
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 20) {
-            // Top close bar
-            HStack {
-                Spacer()
-                Button(action: { dismiss() }) {
-                    Text("✕")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(ClimbTheme.textMuted)
-                        .frame(width: 32, height: 32)
-                        .background(ClimbTheme.bgSecondary)
-                        .overlay(
-                            Rectangle()
-                                .stroke(ClimbTheme.borderColor, lineWidth: 2)
-                        )
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-
-            // Header Icon Box
-            Image(systemName: "lock.fill")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 24, height: 24)
-                .foregroundColor(ClimbTheme.accentColor)
-                .frame(width: 50, height: 50)
-                .background(ClimbTheme.bgSecondary)
-                .overlay(
-                    Rectangle()
-                        .stroke(ClimbTheme.borderColor, lineWidth: 2)
-                )
-
-            // Header
-            VStack(spacing: 8) {
-                Text("REVEAL PERSONAL GRADE")
-                    .font(ClimbTheme.displayFont(size: 24))
-                    .foregroundColor(ClimbTheme.primaryColor)
-                    .multilineTextAlignment(.center)
-
-                Text("Find out your official grade on a 0–100 scale based on head-to-head match votes across Climb!")
-                    .font(ClimbTheme.bodyFont(size: 14))
-                    .foregroundColor(ClimbTheme.textMuted)
-                    .multilineTextAlignment(.center)
-            }
-
-            // Price tag box
-            VStack(spacing: 4) {
-                Text("PERSONAL GRADE")
-                    .font(ClimbTheme.bodyFont(size: 11))
-                    .fontWeight(.bold)
-                    .foregroundColor(ClimbTheme.textMuted)
-                    .textCase(.uppercase)
-
-                Text("$0.99")
-                    .font(ClimbTheme.displayFont(size: 42))
-                    .foregroundColor(ClimbTheme.accentColor)
-                    .shadow(color: .black, radius: 0, x: 2, y: 2)
-
-                Text("One-time purchase • Lifetime access")
-                    .font(ClimbTheme.bodyFont(size: 12))
-                    .foregroundColor(ClimbTheme.textMuted)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(20)
-            .background(ClimbTheme.bgSecondary)
-            .overlay(
-                Rectangle()
-                    .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
-            )
-
-            // Feature Highlights
-            VStack(alignment: .leading, spacing: 12) {
-                featureRow(icon: "star.fill", text: "Reveal your official Personal Grade score (out of 100)")
-                featureRow(icon: "chart.line.uptrend.xyaxis", text: "Real-time ELO rating score calculation")
-                featureRow(icon: "trophy.fill", text: "Compare your score on Global & Regional leaderboards")
-            }
-            .padding(.vertical, 8)
-
-            if let errorMsg = storeKit.errorMessage {
-                Text(errorMsg)
-                    .font(ClimbTheme.bodyFont(size: 13))
-                    .foregroundColor(.red)
-                    .multilineTextAlignment(.center)
-            }
-
-            Spacer()
-
-            // Buttons
-            VStack(spacing: 12) {
-                Button(action: {
-                    Task {
-                        let success = await storeKit.purchaseGrade()
-                        if success {
-                            dismiss()
-                        }
-                    }
-                }) {
-                    HStack {
-                        if storeKit.isLoading {
-                            ProgressView()
-                                .tint(.black)
-                        } else {
-                            Text("Reveal Grade ($0.99)")
-                        }
-                    }
-                }
-                .buttonStyle(BrutalistPrimaryButtonStyle(isFullWidth: true))
-                .disabled(storeKit.isLoading)
-
-                Button("Restore Purchases") {
-                    Task {
-                        await storeKit.restorePurchases()
-                        if storeKit.isGradePurchased {
-                            dismiss()
-                        }
-                    }
-                }
-                .buttonStyle(BrutalistTextButtonStyle())
-                .disabled(storeKit.isLoading)
-
-                Button("Maybe Later") {
-                    dismiss()
-                }
-                .font(ClimbTheme.bodyFont(size: 13))
-                .foregroundColor(ClimbTheme.textMuted)
-                .padding(.top, 4)
-            }
-        }
-        .padding(24)
-        .background(ClimbTheme.bgPrimary)
-    }
-
-    private func featureRow(icon: String, text: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16))
-                .foregroundColor(ClimbTheme.primaryColor)
-                .frame(width: 24)
-            Text(text)
-                .font(ClimbTheme.bodyFont(size: 13))
-                .foregroundColor(ClimbTheme.textMain)
-        }
-    }
-}
-
-/// Starred Climbers sheet showing unlocked Instagram profiles
-struct StarredClimbersSheet: View {
-    @EnvironmentObject var appState: AppState
-    @Environment(\.dismiss) var dismiss
-
-    @State private var starredUsers: [StarredUser] = []
-    @State private var isLoading = true
-
-    var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                if isLoading {
-                    Spacer()
-                    ProgressView().tint(ClimbTheme.primaryColor)
-                        .scaleEffect(1.2)
-                    Text("Loading starred profiles...")
-                        .font(ClimbTheme.bodyFont(size: 13))
-                        .foregroundColor(ClimbTheme.textMuted)
-                        .padding(.top, 12)
-                    Spacer()
-                } else if starredUsers.isEmpty {
-                    Spacer()
-                    VStack(spacing: 12) {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 36))
-                            .foregroundColor(ClimbTheme.primaryColor)
-                        Text("No Starred Climbers Yet")
-                            .font(ClimbTheme.displayFont(size: 20))
-                            .foregroundColor(ClimbTheme.textMain)
-                        Text("Star climbers on the Summit or in Matchups to reveal and view their Instagram handles here anytime.")
-                            .font(ClimbTheme.bodyFont(size: 13))
-                            .foregroundColor(ClimbTheme.textMuted)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                    }
-                    Spacer()
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 12) {
-                            ForEach(starredUsers) { user in
-                                starredUserRow(user)
-                            }
-                        }
-                        .padding(16)
-                    }
-                }
-
-                Rectangle()
-                    .fill(ClimbTheme.borderColor)
-                    .frame(height: 2)
-
-                Button(action: { dismiss() }) {
-                    Text("Done")
-                }
-                .buttonStyle(BrutalistSecondaryButtonStyle(isFullWidth: true))
-                .padding(16)
-            }
-            .background(ClimbTheme.bgPrimary)
-            .navigationTitle("STARRED CLIMBERS")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(action: { dismiss() }) {
-                        Text("✕")
-                            .font(.title2)
-                            .foregroundColor(ClimbTheme.textMuted)
-                    }
-                }
-            }
-        }
-        .task {
-            starredUsers = await appState.loadStarredProfiles()
-            isLoading = false
-        }
-    }
-
-    private func starredUserRow(_ user: StarredUser) -> some View {
-        let cleanHandle = (user.instagramHandle ?? "").replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return HStack(spacing: 12) {
-            AsyncImage(url: URL(string: user.avatarUrl ?? "")) { phase in
-                if let img = phase.image {
-                    img.resizable().scaledToFill()
-                } else {
-                    Rectangle().fill(ClimbTheme.bgSecondary)
-                }
-            }
-            .frame(width: 44, height: 44)
-            .clipped()
-            .overlay(
-                Rectangle()
-                    .stroke(ClimbTheme.borderColor, lineWidth: 2)
-            )
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(user.firstName ?? "Climber")
-                    .font(ClimbTheme.bodyFont(size: 14))
-                    .fontWeight(.bold)
-                    .foregroundColor(ClimbTheme.textMain)
-                    .lineLimit(1)
-
-                Text(user.state ?? "Unknown Region")
-                    .font(ClimbTheme.bodyFont(size: 12))
-                    .foregroundColor(ClimbTheme.textMuted)
-                    .lineLimit(1)
-
-                if !cleanHandle.isEmpty {
-                    Text("@\(cleanHandle)")
-                        .font(ClimbTheme.bodyFont(size: 12))
-                        .fontWeight(.bold)
-                        .foregroundColor(ClimbTheme.primaryColor)
-                        .lineLimit(1)
-                }
-            }
-
-            Spacer()
-
-            if !cleanHandle.isEmpty {
-                Button(action: {
-                    openInstagram(cleanHandle)
-                }) {
-                    Text("Open IG")
-                        .font(ClimbTheme.bodyFont(size: 12))
-                        .fontWeight(.bold)
-                }
-                .buttonStyle(BrutalistSmallButtonStyle())
-            } else {
-                Text("No Handle")
-                    .font(ClimbTheme.bodyFont(size: 11))
-                    .foregroundColor(ClimbTheme.textMuted)
-            }
-        }
-        .padding(12)
-        .background(ClimbTheme.bgSecondary)
-        .overlay(
-            Rectangle()
-                .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
-        )
-    }
-
-    private func openInstagram(_ handle: String) {
-        AppState.openInstagram(handle: handle)
     }
 }

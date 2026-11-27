@@ -6,17 +6,6 @@ struct MainTabView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.colorScheme) var colorScheme
 
-    @State private var showSummitUnlockConfirm = false
-    @State private var showClubsUnlockConfirm = false
-
-    private var isSummitUnlocked: Bool {
-        appState.currentProfile?.isUnlocked("leaderboard") ?? false
-    }
-
-    private var isClubsUnlocked: Bool {
-        appState.currentProfile?.isUnlocked("clubs") ?? false
-    }
-
     var body: some View {
         ZStack(alignment: .bottom) {
             // Main content (scrolls continuously behind the floating liquid glass dock)
@@ -45,44 +34,6 @@ struct MainTabView: View {
         }
         .background(ClimbTheme.bgPrimary)
         .ignoresSafeArea(.keyboard)
-        .overlay {
-            if showSummitUnlockConfirm {
-                BrutalistUnlockModal(
-                    title: "ENTER SUMMIT",
-                    message: "Access the Summit leaderboard for 25 Steps.",
-                    cost: 25,
-                    availableSteps: appState.currentProfile?.availableSteps ?? 0,
-                    confirmTitle: "Enter Summit (25 Steps)",
-                    onUnlock: {
-                        showSummitUnlockConfirm = false
-                        Task {
-                            let success = await appState.unlockFeature(id: "leaderboard", cost: 25)
-                            if success { appState.selectedTab = .leaderboard }
-                        }
-                    },
-                    onCancel: { showSummitUnlockConfirm = false }
-                )
-            }
-        }
-        .overlay {
-            if showClubsUnlockConfirm {
-                BrutalistUnlockModal(
-                    title: "JOIN CLUBS",
-                    message: "Access club climbing for 10 Steps.",
-                    cost: 10,
-                    availableSteps: appState.currentProfile?.availableSteps ?? 0,
-                    confirmTitle: "Join Clubs (10 Steps)",
-                    onUnlock: {
-                        showClubsUnlockConfirm = false
-                        Task {
-                            let success = await appState.unlockFeature(id: "clubs", cost: 10)
-                            if success { appState.selectedTab = .clubs }
-                        }
-                    },
-                    onCancel: { showClubsUnlockConfirm = false }
-                )
-            }
-        }
         .task {
             await appState.loadNextMatchup()
         }
@@ -93,34 +44,8 @@ struct MainTabView: View {
     private var liquidGlassFloatingDock: some View {
         HStack(spacing: 4) {
             tabButton(tab: .mash, icon: "triangle.fill", label: "Climb")
-            tabButton(
-                tab: .leaderboard,
-                icon: "trophy.fill",
-                label: isSummitUnlocked ? "Summit" : "25 Steps",
-                locked: !isSummitUnlocked,
-                onTapLocked: {
-                    let avail = appState.currentProfile?.availableSteps ?? 0
-                    if avail < 25 {
-                        appState.showToastMessage("Need 25 Steps to access Summit (you have \(avail) Steps).", type: .error)
-                    } else {
-                        showSummitUnlockConfirm = true
-                    }
-                }
-            )
-            tabButton(
-                tab: .clubs,
-                icon: "person.3.fill",
-                label: isClubsUnlocked ? "Clubs" : "10 Steps",
-                locked: !isClubsUnlocked,
-                onTapLocked: {
-                    let avail = appState.currentProfile?.availableSteps ?? 0
-                    if avail < 10 {
-                        appState.showToastMessage("Need 10 Steps to access Clubs (you have \(avail) Steps).", type: .error)
-                    } else {
-                        showClubsUnlockConfirm = true
-                    }
-                }
-            )
+            tabButton(tab: .leaderboard, icon: "trophy.fill", label: "Summit")
+            tabButton(tab: .clubs, icon: "person.3.fill", label: "Clubs")
             tabButton(tab: .profile, icon: "person.fill", label: "Me")
         }
         .padding(.horizontal, 10)
@@ -186,13 +111,8 @@ struct MainTabView: View {
         .padding(.bottom, 8)
     }
 
-    private func tabButton(tab: AppState.AppTab, icon: String, label: String, locked: Bool = false, onTapLocked: (() -> Void)? = nil) -> some View {
+    private func tabButton(tab: AppState.AppTab, icon: String, label: String) -> some View {
         Button(action: {
-            if locked {
-                UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-                onTapLocked?()
-                return
-            }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             withAnimation(.spring(response: 0.35, dampingFraction: 0.72)) {
                 appState.selectedTab = tab
@@ -207,22 +127,10 @@ struct MainTabView: View {
                     .scaleEffect(isSelected ? 1.15 : 1.0)
                     .foregroundColor(isSelected ? ClimbTheme.accentColor : ClimbTheme.textMuted)
 
-                if locked {
-                    HStack(spacing: 2) {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 8))
-                            .foregroundColor(ClimbTheme.textMuted)
-                        Text(label)
-                            .font(ClimbTheme.bodyFont(size: 10))
-                            .fontWeight(.bold)
-                            .foregroundColor(ClimbTheme.textMuted)
-                    }
-                } else {
-                    Text(label)
-                        .font(ClimbTheme.bodyFont(size: 10))
-                        .fontWeight(isSelected ? .bold : .semibold)
-                        .foregroundColor(isSelected ? ClimbTheme.textMain : ClimbTheme.textMuted)
-                }
+                Text(label)
+                    .font(ClimbTheme.bodyFont(size: 10))
+                    .fontWeight(isSelected ? .bold : .semibold)
+                    .foregroundColor(isSelected ? ClimbTheme.textMain : ClimbTheme.textMuted)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7)
@@ -248,8 +156,6 @@ struct MainTabView: View {
                         .shadow(color: ClimbTheme.accentColor.opacity(colorScheme == .dark ? 0.3 : 0.15), radius: 8, x: 0, y: 2)
                 }
             }
-            .opacity(locked ? 0.4 : 1.0)
-            .grayscale(locked ? 1.0 : 0)
         }
         .buttonStyle(.plain)
     }

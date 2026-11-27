@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) var dismiss
 
     @State private var firstName = ""
+    @State private var instagramHandle = ""
     @State private var votePref = "everyone"
     @State private var selectedCity: City?
     @State private var isSaving = false
@@ -25,6 +26,7 @@ struct SettingsView: View {
                 VStack(spacing: 20) {
                     avatarSection
                     firstNameField
+                    instagramHandleSection
                     genderSection
                     votePrefSection
                     CityPickerView(selectedCity: $selectedCity)
@@ -137,6 +139,42 @@ struct SettingsView: View {
             autocapitalization: .words,
             textContentType: .givenName
         )
+    }
+
+    private var instagramHandleSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Instagram Handle")
+                .font(ClimbTheme.bodyFont(size: 14))
+                .fontWeight(.bold)
+                .foregroundColor(ClimbTheme.primaryColor)
+                .textCase(.uppercase)
+                .tracking(1)
+
+            HStack(spacing: 4) {
+                Text("@")
+                    .font(ClimbTheme.bodyFont(size: 16))
+                    .fontWeight(.bold)
+                    .foregroundColor(ClimbTheme.primaryColor)
+                    .padding(.leading, 12)
+
+                TextField("yourusername", text: $instagramHandle)
+                    .font(ClimbTheme.bodyFont(size: 16))
+                    .foregroundColor(ClimbTheme.textMain)
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                    .padding(.vertical, 12)
+                    .padding(.trailing, 12)
+            }
+            .background(ClimbTheme.bgPrimary)
+            .overlay(
+                Rectangle()
+                    .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
+            )
+
+            Text("Optional: Let others view your Instagram from Climb.")
+                .font(ClimbTheme.bodyFont(size: 12))
+                .foregroundColor(ClimbTheme.textMuted)
+        }
     }
 
     private var genderSection: some View {
@@ -275,6 +313,7 @@ struct SettingsView: View {
                 appState.showToastMessage("Restoring purchases...", type: .info)
                 await StoreKitManager.shared.restorePurchases()
                 if StoreKitManager.shared.isGradePurchased {
+                    await appState.syncGradePurchaseToProfile()
                     appState.showToastMessage("Personal Grade unlocked and restored!", type: .success)
                 } else if let error = StoreKitManager.shared.errorMessage {
                     appState.showToastMessage(error, type: .error)
@@ -398,6 +437,7 @@ struct SettingsView: View {
 
     private func loadCurrentValues() {
         firstName = appState.currentProfile?.firstName ?? ""
+        instagramHandle = appState.currentProfile?.instagramHandle?.replacingOccurrences(of: "@", with: "") ?? ""
         votePref = appState.currentProfile?.votePreference ?? "everyone"
         if let stateName = appState.currentProfile?.state {
             selectedCity = CITIES.first { $0.name == stateName }
@@ -419,6 +459,8 @@ struct SettingsView: View {
                 lat: city.lat,
                 lng: city.lng
             )
+            _ = await appState.saveInstagramHandle(rawHandle: instagramHandle, silent: true)
+            appState.showToastMessage("Settings saved!", type: .success)
             dismiss()
             await appState.loadNextMatchup()
         } catch {

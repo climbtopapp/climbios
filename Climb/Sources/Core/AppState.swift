@@ -35,8 +35,8 @@ struct Profile: Codable, Identifiable {
         return unlockedFeatures?.contains(featureId) ?? false
     }
 
-    func isInstagramUnlocked(_ targetUserId: UUID) -> Bool {
-        return unlockedInstagrams?.contains(targetUserId.uuidString) ?? false
+    var hasGradePass: Bool {
+        isUnlocked("grade_iap")
     }
 
     enum CodingKeys: String, CodingKey {
@@ -178,28 +178,19 @@ struct UserRankStats: Codable {
     }
 }
 
-/// Starred / unlocked climber profile
-struct StarredUser: Codable, Identifiable {
-    let id: UUID
-    let firstName: String?
-    let avatarUrl: String?
-    let state: String?
-    let instagramHandle: String?
+/// Regional vote statistics returned from get_regional_vote_stats RPC
+struct RegionalVoteStat: Codable, Identifiable {
+    var id: String { region }
+    let region: String
+    let wins: Int
+    let losses: Int
+    let totalVotes: Int
+    let winRate: Double
 
     enum CodingKeys: String, CodingKey {
-        case id
-        case firstName = "first_name"
-        case avatarUrl = "avatar_url"
-        case state
-        case instagramHandle = "instagram_handle"
-    }
-
-    init(id: UUID, firstName: String? = nil, avatarUrl: String? = nil, state: String? = nil, instagramHandle: String? = nil) {
-        self.id = id
-        self.firstName = firstName
-        self.avatarUrl = avatarUrl
-        self.state = state
-        self.instagramHandle = instagramHandle
+        case region, wins, losses
+        case totalVotes = "total_votes"
+        case winRate = "win_rate"
     }
 }
 
@@ -503,6 +494,11 @@ final class AppState: ObservableObject {
                 self.isLoading = false
             }
 
+            // Check StoreKit entitlement sync
+            if StoreKitManager.shared.isGradePurchased && !profile.hasGradePass {
+                await syncGradePurchaseToProfile()
+            }
+
             // Fetch club info & notifications concurrently for fast startup
             async let clubTask: () = fetchClubInfo()
             async let notifTask: () = fetchNotifications()
@@ -538,33 +534,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Add purchased steps (e.g., 100 Steps) to the user's profile
-    func creditPurchasedSteps(amount: Int) async {
-        guard currentUser != nil else { return }
-        let newBonus = (currentProfile?.bonusSteps ?? 0) + amount
-        
-        await MainActor.run {
-            self.currentProfile?.bonusSteps = newBonus
-        }
-
-        if isDemoUser {
-            return
-        }
-
-        guard let userId = currentUser?.id else { return }
-
-        do {
-            struct BonusUpdatePayload: Encodable {
-                let bonus_steps: Int
-            }
-            try await supabase
-                .from("profiles")
-                .update(BonusUpdatePayload(bonus_steps: newBonus))
-                .eq("id", value: userId.uuidString)
-                .execute()
-        } catch {
-            print("Error updating bonus steps in DB: \(error)")
-        }
+    var hasGradeAccess: Bool {
+        StoreKitManager.shared.isGradePurchased || (currentProfile?.hasGradePass ?? false)
     }
 
     var isProfileComplete: Bool {
@@ -591,9 +562,9 @@ final class AppState: ObservableObject {
                     NotificationItem(
                         id: UUID(),
                         userId: userId,
-                        title: "Welcome Bonus",
-                        message: "You earned 100 bonus Steps!",
-                        type: "bonus",
+                        title: "Welcome to Climb!",
+                        message: "Step up and make your way to the top.",
+                        type: "welcome",
                         isRead: true,
                         createdAt: "2026-08-14T10:00:00Z"
                     )
@@ -915,150 +886,59 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Sync the $0.99 Personal Grade purchase to Supabase so web and iOS remain in sync
     @MainActor
-    func unlockFeature(id: String, cost: Int) async -> Bool {
-        guard var profile = currentProfile, let userId = currentUser?.id else { return false }
-        guard profile.availableSteps >= cost else {
-            showToastMessage("Need \(cost) Steps (you have \(profile.availableSteps) Steps).", type: .error)
-            return false
-        }
-
+    func syncGradePurchaseToProfile() async {
+        guard var profile = currentProfile else { return }
         var currentUnlocked = profile.unlockedFeatures ?? []
-        if currentUnlocked.contains(id) { return true }
-        currentUnlocked.append(id)
-
-        let newSpent = (profile.stepsSpent ?? 0) + cost
-        profile.unlockedFeatures = currentUnlocked
-        profile.stepsSpent = newSpent
-
-        if !isDemoUser {
-            do {
-                struct FeaturesPayload: Encodable {
-                    let unlocked_features: [String]
-                    let steps_spent: Int
-                }
-                try await supabase
-                    .from("profiles")
-                    .update(FeaturesPayload(unlocked_features: currentUnlocked, steps_spent: newSpent))
-                    .eq("id", value: userId.uuidString)
-                    .execute()
-            } catch {
-                print("Failed to save feature unlock: \(error)")
-                showToastMessage("Failed to activate feature.", type: .error)
-                return false
-            }
+        if !currentUnlocked.contains("grade_iap") {
+            currentUnlocked.append("grade_iap")
+            profile.unlockedFeatures = currentUnlocked
+            self.currentProfile = profile
         }
 
-        self.currentProfile = profile
-        return true
+        if isDemoUser { return }
+        guard let userId = currentUser?.id else { return }
+
+        do {
+            struct GradeIapPayload: Encodable {
+                let unlocked_features: [String]
+            }
+            try await supabase
+                .from("profiles")
+                .update(GradeIapPayload(unlocked_features: currentUnlocked))
+                .eq("id", value: userId.uuidString)
+                .execute()
+        } catch {
+            print("Failed to sync Personal Grade purchase to DB: \(error)")
+        }
     }
 
-    @MainActor
-    func unlockInstagram(targetUserId: UUID, cost: Int = 25) async -> Bool {
-        guard var profile = currentProfile, let userId = currentUser?.id else { return false }
-        guard profile.availableSteps >= cost else {
-            showToastMessage("Need \(cost) Steps to reveal Instagram (you have \(profile.availableSteps) Steps).", type: .error)
-            return false
-        }
-
-        var currentUnlocked = profile.unlockedInstagrams ?? []
-        let targetIdStr = targetUserId.uuidString
-        if currentUnlocked.contains(targetIdStr) { return true }
-
-        if !isDemoUser {
-            // 1. Attempt secure RPC first
-            struct UnlockRpcResponse: Decodable {
-                let success: Bool?
-                let steps_spent: Int?
-                let already_unlocked: Bool?
-                let instagram_handle: String?
-            }
-
-            do {
-                let res: UnlockRpcResponse = try await supabase
-                    .rpc("unlock_user_instagram", params: ["target_user_id": targetUserId.uuidString])
-                    .execute()
-                    .value
-
-                if res.success == true {
-                    currentUnlocked.append(targetIdStr)
-                    profile.unlockedInstagrams = currentUnlocked
-                    if let spent = res.steps_spent {
-                        profile.stepsSpent = spent
-                    } else {
-                        profile.stepsSpent = (profile.stepsSpent ?? 0) + cost
-                    }
-                    self.currentProfile = profile
-                    return true
-                }
-            } catch {
-                print("unlock_user_instagram RPC call issue, attempting fallback: \(error)")
-            }
-
-            // 2. Fallback to direct update
-            let newSpent = (profile.stepsSpent ?? 0) + cost
-            currentUnlocked.append(targetIdStr)
-            profile.unlockedInstagrams = currentUnlocked
-            profile.stepsSpent = newSpent
-
-            do {
-                struct InstagramsPayload: Encodable {
-                    let unlocked_instagrams: [String]
-                    let steps_spent: Int
-                }
-                try await supabase
-                    .from("profiles")
-                    .update(InstagramsPayload(unlocked_instagrams: currentUnlocked, steps_spent: newSpent))
-                    .eq("id", value: userId.uuidString)
-                    .execute()
-            } catch {
-                print("Failed to save Instagram unlock: \(error)")
-                showToastMessage("Failed to unlock Instagram.", type: .error)
-                return false
-            }
-        } else {
-            currentUnlocked.append(targetIdStr)
-            profile.unlockedInstagrams = currentUnlocked
-            profile.stepsSpent = (profile.stepsSpent ?? 0) + cost
-        }
-
-        self.currentProfile = profile
-        return true
-    }
-
-    /// Load full profiles for all previously starred/unlocked climbers
-    func loadStarredProfiles() async -> [StarredUser] {
-        guard let unlocked = currentProfile?.unlockedInstagrams, !unlocked.isEmpty else {
-            return []
-        }
-
+    /// Fetch regional vote statistics showing which regions vote the user highest and lowest
+    func loadRegionalVoteStats() async -> [RegionalVoteStat] {
+        guard currentUser != nil else { return [] }
         if isDemoUser {
             return [
-                StarredUser(
-                    id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
-                    firstName: "Sarah Jenkins",
-                    avatarUrl: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=500&h=500&fit=crop&crop=face",
-                    state: "CA",
-                    instagramHandle: "sarahclimbs"
-                )
+                RegionalVoteStat(region: "California", wins: 43, losses: 7, totalVotes: 50, winRate: 86.0),
+                RegionalVoteStat(region: "Texas", wins: 29, losses: 9, totalVotes: 38, winRate: 76.3),
+                RegionalVoteStat(region: "New York", wins: 19, losses: 11, totalVotes: 30, winRate: 63.3),
+                RegionalVoteStat(region: "Florida", wins: 10, losses: 12, totalVotes: 22, winRate: 45.5)
             ]
         }
 
         do {
-            let users: [StarredUser] = try await supabase
-                .from("profiles")
-                .select("id, first_name, avatar_url, state, instagram_handle")
-                .in("id", values: unlocked)
+            let stats: [RegionalVoteStat] = try await supabase
+                .rpc("get_regional_vote_stats")
                 .execute()
                 .value
-            return users
+            return stats
         } catch {
-            print("Failed to load starred profiles: \(error)")
+            print("Failed to load regional vote stats: \(error)")
             return []
         }
     }
 
-    /// Send a notification to a user when someone views their profile / presses the star button
+    /// Send a notification to a user when someone opens their Instagram profile
     func sendProfileViewNotification(targetUserId: UUID) async {
         guard let currentUserId = currentUser?.id, currentUserId != targetUserId else { return }
         if isDemoUser { return }
@@ -1075,9 +955,9 @@ final class AppState: ObservableObject {
                 .from("notifications")
                 .insert(NotificationInsert(
                     user_id: targetUserId.uuidString,
-                    title: "Starred Profile View!",
+                    title: "Instagram Profile View!",
                     message: "\(viewerName) checked out your Instagram profile!",
-                    type: "star_view"
+                    type: "ig_view"
                 ))
                 .execute()
         } catch {
@@ -1086,30 +966,30 @@ final class AppState: ObservableObject {
     }
 
     @MainActor
-    func saveInstagramHandle(rawHandle: String) async -> Bool {
+    func saveInstagramHandle(rawHandle: String, silent: Bool = false) async -> Bool {
         guard var profile = currentProfile, let userId = currentUser?.id else { return false }
         let clean = rawHandle.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         let finalHandle = clean.isEmpty ? nil : clean
 
-        var claimed = profile.claimedIgBonus ?? false
-        var awardedBonus = false
-        if !claimed && finalHandle != nil {
-            claimed = true
-            awardedBonus = true
-        }
-
         profile.instagramHandle = finalHandle
-        profile.claimedIgBonus = claimed
 
         if !isDemoUser {
             do {
                 struct IgHandlePayload: Encodable {
                     let instagram_handle: String?
-                    let claimed_ig_bonus: Bool
+
+                    func encode(to encoder: Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(instagram_handle, forKey: .instagram_handle)
+                    }
+
+                    enum CodingKeys: String, CodingKey {
+                        case instagram_handle
+                    }
                 }
                 try await supabase
                     .from("profiles")
-                    .update(IgHandlePayload(instagram_handle: finalHandle, claimed_ig_bonus: claimed))
+                    .update(IgHandlePayload(instagram_handle: finalHandle))
                     .eq("id", value: userId.uuidString)
                     .execute()
             } catch {
@@ -1120,9 +1000,7 @@ final class AppState: ObservableObject {
         }
 
         self.currentProfile = profile
-        if awardedBonus {
-            showToastMessage("Instagram handle saved! +50 Steps added.", type: .success)
-        } else {
+        if !silent {
             showToastMessage("Instagram handle saved.", type: .success)
         }
         return true

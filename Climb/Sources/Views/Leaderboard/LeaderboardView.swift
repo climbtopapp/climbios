@@ -11,10 +11,8 @@ struct LeaderboardView: View {
     @State private var userRankStats: UserRankStats?
     @State private var isLoading = true
     @State private var showNoIgModal = false
-    @State private var showIgUnlockModal = false
     @State private var showIgViewModal = false
     @State private var igViewHandle = ""
-    @State private var targetIgUser: LeaderboardRow?
 
     private let genderOptions: [(label: String, value: String)] = [
         ("Everyone", "everyone"),
@@ -103,42 +101,13 @@ struct LeaderboardView: View {
                 }
             }
 
-            // Sticky user rank bar - ONLY display if user has unlocked ranks!
-            if let profile = appState.currentProfile, !isLoading, profile.isUnlocked("ranks") {
+            // Sticky user rank bar - only visible if user has purchased Personal Grade ($0.99)
+            if let profile = appState.currentProfile, !isLoading, appState.hasGradeAccess {
                 stickyUserRank(profile: profile)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ClimbTheme.bgPrimary)
-        .overlay {
-            if showIgUnlockModal, let target = targetIgUser, let rawHandle = target.instagramHandle {
-                let clean = rawHandle.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                BrutalistUnlockModal(
-                    title: "REVEAL INSTAGRAM",
-                    message: "Spend 25 Steps to reveal this climber's Instagram handle.",
-                    cost: 25,
-                    availableSteps: appState.currentProfile?.availableSteps ?? 0,
-                    confirmTitle: "Reveal Handle (25 Steps)",
-                    onUnlock: {
-                        let avail = appState.currentProfile?.availableSteps ?? 0
-                        guard avail >= 25 else {
-                            appState.showToastMessage("Need 25 Steps to reveal handle. (You have \(avail) Steps)", type: .error)
-                            return
-                        }
-                        showIgUnlockModal = false
-                        Task {
-                            let success = await appState.unlockInstagram(targetUserId: target.userId, cost: 25)
-                            if success {
-                                igViewHandle = clean
-                                showIgViewModal = true
-                                await appState.sendProfileViewNotification(targetUserId: target.userId)
-                            }
-                        }
-                    },
-                    onCancel: { showIgUnlockModal = false }
-                )
-            }
-        }
         .overlay {
             if showIgViewModal {
                 BrutalistIgViewModal(
@@ -156,7 +125,8 @@ struct LeaderboardView: View {
                 BrutalistInfoModal(
                     title: "No Instagram Handle",
                     message: "This user has not added an Instagram handle to their profile yet.",
-                    iconName: "star.fill",
+                    iconName: "camera.fill",
+                    useInstagramLogo: true,
                     onDismiss: { showNoIgModal = false }
                 )
             }
@@ -167,11 +137,10 @@ struct LeaderboardView: View {
     }
 
     private func getRowRankDisplay(isSelf: Bool, votes: Int, index: Int, relativeRank: Int?) -> String {
-        if isSelf {
-            if votes < 500 { return "--" }
-            return relativeRank.map { "\($0)" } ?? "\(index + 1)"
+        if isSelf && !appState.hasGradeAccess {
+            return "--"
         }
-        return "\(index + 1)"
+        return relativeRank.map { "\($0)" } ?? "\(index + 1)"
     }
 
     private func handleIgClick(row: LeaderboardRow) {
@@ -181,18 +150,11 @@ struct LeaderboardView: View {
         }
 
         let clean = rawHandle.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let isUnlocked = appState.currentProfile?.isInstagramUnlocked(row.userId) ?? false
-        if isUnlocked {
-            igViewHandle = clean
-            showIgViewModal = true
-            Task {
-                await appState.sendProfileViewNotification(targetUserId: row.userId)
-            }
-            return
+        igViewHandle = clean
+        showIgViewModal = true
+        Task {
+            await appState.sendProfileViewNotification(targetUserId: row.userId)
         }
-
-        targetIgUser = row
-        showIgUnlockModal = true
     }
 
     private var tabType: AppState.LeaderboardTab {
@@ -249,7 +211,7 @@ struct LeaderboardView: View {
 
         return HStack(spacing: 12) {
             // Rank badge
-            Text(votes < 500 ? "--" : displayRank)
+            Text(displayRank)
                 .font(ClimbTheme.displayFont(size: 22))
                 .frame(width: 32, height: 28)
                 .background(ClimbTheme.primaryColor)
@@ -280,9 +242,7 @@ struct LeaderboardView: View {
                     .font(ClimbTheme.bodyFont(size: 15))
                     .fontWeight(.bold)
 
-                Text(votes < 500 ?
-                     "\(scopeLabel) (\(500 - votes) more votes needed)" :
-                     "\(scopeLabel) (Rank #\(displayRank) of \(displayTotal))")
+                Text("\(scopeLabel) (Rank #\(displayRank) of \(displayTotal))")
                     .font(ClimbTheme.bodyFont(size: 12))
                     .foregroundColor(ClimbTheme.textMuted)
             }
