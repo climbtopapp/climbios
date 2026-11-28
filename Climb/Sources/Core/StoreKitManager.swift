@@ -46,13 +46,15 @@ final class StoreKitManager: ObservableObject {
 
     /// Check current active entitlements for the grade product
     func checkEntitlements() async {
+        var hasActiveEntitlement = false
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result else { continue }
             if transaction.productID == Self.gradeProductID && transaction.revocationDate == nil {
-                self.isGradePurchased = true
-                return
+                hasActiveEntitlement = true
+                break
             }
         }
+        self.isGradePurchased = hasActiveEntitlement
     }
 
     /// Purchase the Personal Grade ($0.99) non-consumable in-app purchase
