@@ -18,20 +18,25 @@ struct ProfileView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                // Always-visible top user header with Settings button (Guideline 5.1.1(v) compliant)
-                topProfileHeader
+        VStack(spacing: 0) {
+            // Pinned top user header with Settings button (keeps clear of status bar / Dynamic Island)
+            topProfileHeader
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
 
-                if hasAccess {
-                    unlockedDashboard
-                } else {
-                    paywallView
+            ScrollView {
+                VStack(spacing: 16) {
+                    if hasAccess {
+                        unlockedDashboard
+                    } else {
+                        paywallView
+                    }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ClimbTheme.bgPrimary)
@@ -315,10 +320,6 @@ struct ProfileView: View {
                     .foregroundColor(ClimbTheme.primaryColor)
                     .tracking(1)
                 Spacer()
-                Text("OUT OF 100")
-                    .font(ClimbTheme.bodyFont(size: 11))
-                    .fontWeight(.bold)
-                    .foregroundColor(ClimbTheme.textMuted)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -475,7 +476,7 @@ struct ProfileView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
             } else {
-                // Highlight Boxes: Highest & Lowest
+                // Highlight Boxes: Highest & Lowest Rated Regions
                 HStack(spacing: 12) {
                     if let top = highestRatedRegion {
                         regionHighlightBox(
@@ -493,52 +494,6 @@ struct ProfileView: View {
                             stat: low,
                             accent: ClimbTheme.errorColor
                         )
-                    }
-                }
-
-                Rectangle()
-                    .fill(ClimbTheme.borderColor)
-                    .frame(height: 2)
-                    .opacity(0.25)
-
-                // Full Breakdown List
-                VStack(spacing: 10) {
-                    ForEach(regionalStats) { stat in
-                        VStack(spacing: 4) {
-                            HStack {
-                                Text(stat.region)
-                                    .font(ClimbTheme.bodyFont(size: 13))
-                                    .fontWeight(.bold)
-                                    .foregroundColor(ClimbTheme.textMain)
-                                    .lineLimit(1)
-
-                                Spacer()
-
-                                Text("\(stat.wins)W - \(stat.losses)L")
-                                    .font(ClimbTheme.bodyFont(size: 11))
-                                    .foregroundColor(ClimbTheme.textMuted)
-
-                                Text(String(format: "%.0f%%", stat.winRate))
-                                    .font(ClimbTheme.displayFont(size: 13))
-                                    .foregroundColor(ClimbTheme.accentColor)
-                                    .frame(width: 44, alignment: .trailing)
-                            }
-
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Rectangle()
-                                        .fill(ClimbTheme.bgPrimary)
-                                    Rectangle()
-                                        .fill(stat.winRate >= 50 ? ClimbTheme.successColor.opacity(0.85) : ClimbTheme.errorColor.opacity(0.85))
-                                        .frame(width: max(4, geo.size.width * CGFloat(min(100, max(0, stat.winRate))) / 100.0))
-                                }
-                            }
-                            .frame(height: 8)
-                            .overlay(
-                                Rectangle()
-                                    .stroke(ClimbTheme.borderColor, lineWidth: 1)
-                            )
-                        }
                     }
                 }
             }
@@ -701,7 +656,7 @@ struct ProfileView: View {
         let eloGrade = eloToGrade(profile.elo)
         let globalRank = globalRankDisplay
 
-        let shareText = "Check out \(firstName)'s profile on Climb! Personal Grade: \(eloGrade) (Global Rank: \(globalRank)). Join Climb to step up and make your way to the top!\n\nhttps://climb.side-eye.xyz"
+        let shareText = "Check out \(firstName)'s profile on Climb! Personal Grade: \(eloGrade) (Global Rank: \(globalRank)). Climb your way to the top!\n\nhttps://climb.side-eye.xyz"
 
         let activityVC = UIActivityViewController(
             activityItems: [shareText],

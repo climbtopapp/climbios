@@ -37,7 +37,7 @@ struct LandingView: View {
                             .foregroundColor(ClimbTheme.primaryColor)
                             .shadow(color: .black, radius: 0, x: 4, y: 4)
 
-                        Text("Step up and make your way to the top.")
+                        Text("Climb your way to the top.")
                             .font(ClimbTheme.bodyFont(size: 14))
                             .foregroundColor(ClimbTheme.textMuted)
                             .multilineTextAlignment(.center)

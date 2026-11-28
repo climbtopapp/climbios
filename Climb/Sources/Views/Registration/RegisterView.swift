@@ -1,16 +1,17 @@
 import SwiftUI
 import PhotosUI
 
-/// 5-step registration wizard matching the web's screen-register
+/// 6-step registration wizard matching the web's screen-register
 struct RegisterView: View {
     @EnvironmentObject var appState: AppState
 
     enum RegStep: Int, CaseIterable {
-        case name = 1, region, gender, votePref, photo
+        case name = 1, instagram, region, gender, votePref, photo
     }
 
     @State private var currentStep: RegStep = .name
     @State private var firstName = ""
+    @State private var instagramHandle = ""
     @State private var selectedCity: City?
     @State private var selectedGender = ""
     @State private var selectedVotePref = ""
@@ -34,6 +35,8 @@ struct RegisterView: View {
                     switch currentStep {
                     case .name:
                         stepName
+                    case .instagram:
+                        stepInstagram
                     case .region:
                         stepRegion
                     case .gender:
@@ -100,7 +103,7 @@ struct RegisterView: View {
                     appState.showToastMessage("Please enter your name.", type: .error)
                     return
                 }
-                withAnimation { currentStep = .region }
+                withAnimation { currentStep = .instagram }
                 randomizeRotations()
             }
             .buttonStyle(BrutalistPrimaryButtonStyle(isFullWidth: true))
@@ -115,7 +118,78 @@ struct RegisterView: View {
         }
     }
 
-    // MARK: - Step 2: Region
+    // MARK: - Step 2: Instagram
+
+    private var stepInstagram: some View {
+        VStack(spacing: 20) {
+            VStack(spacing: 8) {
+                InstagramLogoView(size: 36, color: ClimbTheme.primaryColor)
+
+                Text("Add Your Instagram")
+                    .font(ClimbTheme.displayFont(size: 30))
+                    .textCase(.uppercase)
+                    .multilineTextAlignment(.center)
+            }
+
+            Text("Optional — lets other players check out your Instagram from Climb.")
+                .font(ClimbTheme.bodyFont(size: 14))
+                .foregroundColor(ClimbTheme.textMuted)
+                .multilineTextAlignment(.center)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Instagram Handle")
+                    .font(ClimbTheme.bodyFont(size: 12))
+                    .fontWeight(.bold)
+                    .foregroundColor(ClimbTheme.textMuted)
+                    .textCase(.uppercase)
+                    .tracking(0.5)
+
+                HStack(spacing: 2) {
+                    Text("@")
+                        .font(ClimbTheme.bodyFont(size: 16))
+                        .fontWeight(.bold)
+                        .foregroundColor(ClimbTheme.primaryColor)
+                        .padding(.leading, 12)
+
+                    TextField("yourusername", text: $instagramHandle)
+                        .font(ClimbTheme.bodyFont(size: 16))
+                        .foregroundColor(ClimbTheme.textMain)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                        .padding(.vertical, 12)
+                        .padding(.trailing, 12)
+                }
+                .background(ClimbTheme.bgPrimary)
+                .overlay(
+                    Rectangle()
+                        .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
+                )
+
+                Text("You can skip for now or update it later.")
+                    .font(ClimbTheme.bodyFont(size: 12))
+                    .foregroundColor(ClimbTheme.textMuted)
+            }
+
+            HStack(spacing: 10) {
+                Button("Back") {
+                    withAnimation { currentStep = .name }
+                    randomizeRotations()
+                }
+                .buttonStyle(BrutalistSecondaryButtonStyle())
+                .frame(maxWidth: .infinity)
+
+                let trimmedIg = instagramHandle.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+                Button(trimmedIg.isEmpty ? "Skip" : "Next") {
+                    withAnimation { currentStep = .region }
+                    randomizeRotations()
+                }
+                .buttonStyle(BrutalistPrimaryButtonStyle())
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    // MARK: - Step 3: Region
 
     private var stepRegion: some View {
         VStack(spacing: 20) {
@@ -133,7 +207,7 @@ struct RegisterView: View {
 
             HStack(spacing: 10) {
                 Button("Back") {
-                    withAnimation { currentStep = .name }
+                    withAnimation { currentStep = .instagram }
                     randomizeRotations()
                 }
                 .buttonStyle(BrutalistSecondaryButtonStyle())
@@ -364,6 +438,7 @@ struct RegisterView: View {
         do {
             try await appState.completeRegistration(
                 firstName: name,
+                instagramHandle: instagramHandle,
                 gender: selectedGender,
                 votePref: selectedVotePref,
                 state: city.name,

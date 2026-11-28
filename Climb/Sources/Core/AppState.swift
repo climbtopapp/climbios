@@ -16,20 +16,8 @@ struct Profile: Codable, Identifiable {
     var elo: Double?
     var votesCast: Int
     var createdAt: String?
-    var stepsSpent: Int?
-    var claimedIgBonus: Bool?
-    var bonusSteps: Int?
     var instagramHandle: String?
     var unlockedFeatures: [String]?
-    var unlockedInstagrams: [String]?
-
-    var availableSteps: Int {
-        let votes = votesCast
-        let igBonus = (claimedIgBonus == true) ? 50 : 0
-        let bonus = bonusSteps ?? 0
-        let spent = stepsSpent ?? 0
-        return max(0, votes + igBonus + bonus - spent)
-    }
 
     func isUnlocked(_ featureId: String) -> Bool {
         return unlockedFeatures?.contains(featureId) ?? false
@@ -46,15 +34,11 @@ struct Profile: Codable, Identifiable {
         case avatarUrl = "avatar_url"
         case votesCast = "votes_cast"
         case createdAt = "created_at"
-        case stepsSpent = "steps_spent"
-        case claimedIgBonus = "claimed_ig_bonus"
-        case bonusSteps = "bonus_steps"
         case instagramHandle = "instagram_handle"
         case unlockedFeatures = "unlocked_features"
-        case unlockedInstagrams = "unlocked_instagrams"
     }
 
-    init(id: UUID, email: String? = nil, firstName: String? = nil, gender: String? = nil, votePreference: String? = nil, avatarUrl: String? = nil, latitude: Double? = nil, longitude: Double? = nil, state: String? = nil, elo: Double? = nil, votesCast: Int = 0, createdAt: String? = nil, stepsSpent: Int? = nil, claimedIgBonus: Bool? = nil, bonusSteps: Int? = nil, instagramHandle: String? = nil, unlockedFeatures: [String]? = nil, unlockedInstagrams: [String]? = nil) {
+    init(id: UUID, email: String? = nil, firstName: String? = nil, gender: String? = nil, votePreference: String? = nil, avatarUrl: String? = nil, latitude: Double? = nil, longitude: Double? = nil, state: String? = nil, elo: Double? = nil, votesCast: Int = 0, createdAt: String? = nil, instagramHandle: String? = nil, unlockedFeatures: [String]? = nil) {
         self.id = id
         self.email = email
         self.firstName = firstName
@@ -67,12 +51,8 @@ struct Profile: Codable, Identifiable {
         self.elo = elo
         self.votesCast = votesCast
         self.createdAt = createdAt
-        self.stepsSpent = stepsSpent
-        self.claimedIgBonus = claimedIgBonus
-        self.bonusSteps = bonusSteps
         self.instagramHandle = instagramHandle
         self.unlockedFeatures = unlockedFeatures
-        self.unlockedInstagrams = unlockedInstagrams
     }
 
     init(from decoder: Decoder) throws {
@@ -89,12 +69,8 @@ struct Profile: Codable, Identifiable {
         self.elo = try container.decodeIfPresent(Double.self, forKey: .elo)
         self.votesCast = (try container.decodeIfPresent(Int.self, forKey: .votesCast)) ?? 0
         self.createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt)
-        self.stepsSpent = try container.decodeIfPresent(Int.self, forKey: .stepsSpent)
-        self.claimedIgBonus = try container.decodeIfPresent(Bool.self, forKey: .claimedIgBonus)
-        self.bonusSteps = try container.decodeIfPresent(Int.self, forKey: .bonusSteps)
         self.instagramHandle = try container.decodeIfPresent(String.self, forKey: .instagramHandle)
         self.unlockedFeatures = try container.decodeIfPresent([String].self, forKey: .unlockedFeatures)
-        self.unlockedInstagrams = try container.decodeIfPresent([String].self, forKey: .unlockedInstagrams)
     }
 }
 
@@ -288,9 +264,6 @@ final class AppState: ObservableObject {
             elo: 1450.0,
             votesCast: 250,
             createdAt: "2026-07-20T00:00:00Z",
-            stepsSpent: 0,
-            claimedIgBonus: true,
-            bonusSteps: 100,
             instagramHandle: "climb_reviewer"
         )
         
@@ -563,7 +536,7 @@ final class AppState: ObservableObject {
                         id: UUID(),
                         userId: userId,
                         title: "Welcome to Climb!",
-                        message: "Step up and make your way to the top.",
+                        message: "Climb your way to the top.",
                         type: "welcome",
                         isRead: true,
                         createdAt: "2026-08-14T10:00:00Z"
@@ -683,7 +656,7 @@ final class AppState: ObservableObject {
         return urlString
     }
 
-    func completeRegistration(firstName: String, gender: String, votePref: String, state: String, lat: Double, lng: Double, imageData: Data) async throws {
+    func completeRegistration(firstName: String, instagramHandle: String? = nil, gender: String, votePref: String, state: String, lat: Double, lng: Double, imageData: Data) async throws {
         guard let userId = currentUser?.id else { throw NSError(domain: "", code: 0) }
         if isDemoUser {
             userState = state
@@ -708,17 +681,26 @@ final class AppState: ObservableObject {
         let urlString = publicURL.absoluteString
 
         // 2. Update profile
+        let cleanedIg = (instagramHandle ?? "")
+            .replacingOccurrences(of: "@", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var updatePayload: [String: String] = [
+            "avatar_url": urlString,
+            "first_name": firstName,
+            "gender": gender,
+            "vote_preference": votePref,
+            "state": state,
+            "latitude": String(lat),
+            "longitude": String(lng)
+        ]
+        if !cleanedIg.isEmpty {
+            updatePayload["instagram_handle"] = cleanedIg
+        }
+
         try await supabase
             .from("profiles")
-            .update([
-                "avatar_url": urlString,
-                "first_name": firstName,
-                "gender": gender,
-                "vote_preference": votePref,
-                "state": state,
-                "latitude": String(lat),
-                "longitude": String(lng)
-            ])
+            .update(updatePayload)
             .eq("id", value: userId.uuidString)
             .execute()
 

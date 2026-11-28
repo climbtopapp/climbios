@@ -79,14 +79,8 @@ final class StoreKitManager: ObservableObject {
         }
 
         guard let product = targetProduct else {
-            #if DEBUG
-            print("StoreKit: Product '\(Self.gradeProductID)' not returned from App Store. Development simulation unlock enabled.")
-            self.isGradePurchased = true
-            return true
-            #else
-            errorMessage = "Could not load Personal Grade from App Store. Please try again later."
+            errorMessage = "Could not load Personal Grade from the App Store. Please try again shortly."
             return false
-            #endif
         }
 
         do {

@@ -171,7 +171,11 @@ struct LeaderboardView: View {
         appState.currentLeaderboardTab = tabType
         appState.currentLeaderboardGender = selectedGender
         leaderboardData = await appState.loadLeaderboard()
-        userRankStats = await appState.loadUserRanks()
+        if appState.hasGradeAccess {
+            userRankStats = await appState.loadUserRanks()
+        } else {
+            userRankStats = nil
+        }
         isLoading = false
     }
 
