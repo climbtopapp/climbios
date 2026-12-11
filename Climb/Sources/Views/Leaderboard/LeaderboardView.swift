@@ -105,7 +105,6 @@ struct LeaderboardView: View {
         .overlay {
             if showIgViewModal {
                 BrutalistIgViewModal(
-                    handle: igViewHandle,
                     onOpen: {
                         showIgViewModal = false
                         AppState.openInstagram(handle: igViewHandle)

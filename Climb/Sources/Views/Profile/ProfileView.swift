@@ -10,8 +10,6 @@ struct ProfileView: View {
     @State private var rankStats: UserRankStats?
     @State private var regionalStats: [RegionalVoteStat] = []
     @State private var isLoadingData = false
-    @State private var instagramHandle = ""
-    @State private var isSavingIg = false
 
     private var hasAccess: Bool {
         appState.hasGradeAccess
@@ -90,14 +88,25 @@ struct ProfileView: View {
 
             Spacer()
 
-            Button(action: { appState.showSettings = true }) {
-                HStack(spacing: 5) {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 13))
-                    Text("Settings")
+            HStack(spacing: 8) {
+                Button(action: shareProfile) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 14, weight: .bold))
+                        .frame(height: 18)
                 }
+                .buttonStyle(BrutalistSmallButtonStyle())
+                .accessibilityLabel("Share Profile")
+
+                Button(action: { appState.showSettings = true }) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 13))
+                        Text("Settings")
+                    }
+                    .frame(height: 18)
+                }
+                .buttonStyle(BrutalistSmallButtonStyle())
             }
-            .buttonStyle(BrutalistSmallButtonStyle())
         }
         .padding(14)
         .background(ClimbTheme.bgSecondary)
@@ -290,8 +299,6 @@ struct ProfileView: View {
             personalGradeHeroCard
             rankingsCard
             regionalInsightsCard
-            instagramQuickCard
-            shareProfileButton
         }
     }
 
@@ -533,76 +540,6 @@ struct ProfileView: View {
         )
     }
 
-    // MARK: - Instagram Handle & Share
-
-    private var instagramQuickCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                InstagramLogoView(size: 13, color: ClimbTheme.primaryColor)
-                Text("Instagram Handle")
-                    .font(ClimbTheme.bodyFont(size: 12))
-                    .fontWeight(.bold)
-                    .foregroundColor(ClimbTheme.primaryColor)
-                    .textCase(.uppercase)
-                    .tracking(1)
-            }
-
-            HStack(spacing: 8) {
-                HStack(spacing: 2) {
-                    Text("@")
-                        .font(ClimbTheme.bodyFont(size: 15))
-                        .fontWeight(.bold)
-                        .foregroundColor(ClimbTheme.primaryColor)
-                        .padding(.leading, 10)
-
-                    TextField("yourusername", text: $instagramHandle)
-                        .font(ClimbTheme.bodyFont(size: 14))
-                        .foregroundColor(ClimbTheme.textMain)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                        .padding(.vertical, 8)
-                        .padding(.trailing, 8)
-                }
-                .background(ClimbTheme.bgPrimary)
-                .overlay(
-                    Rectangle()
-                        .stroke(ClimbTheme.borderColor, lineWidth: ClimbTheme.borderWidth)
-                )
-
-                Button(action: {
-                    Task {
-                        isSavingIg = true
-                        let clean = instagramHandle.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        _ = await appState.saveInstagramHandle(rawHandle: clean)
-                        isSavingIg = false
-                    }
-                }) {
-                    if isSavingIg {
-                        ProgressView().tint(ClimbTheme.textMain)
-                    } else {
-                        Text("Save")
-                            .font(ClimbTheme.bodyFont(size: 13))
-                            .fontWeight(.bold)
-                    }
-                }
-                .buttonStyle(BrutalistSmallButtonStyle())
-                .disabled(isSavingIg)
-            }
-        }
-        .brutalistCard(padding: 16)
-    }
-
-    private var shareProfileButton: some View {
-        Button(action: shareProfile) {
-            HStack(spacing: 8) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 16))
-                Text("Share Profile")
-            }
-        }
-        .buttonStyle(BrutalistPrimaryButtonStyle(isFullWidth: true))
-    }
-
     // MARK: - Helpers
 
     private var globalRankDisplay: String {
@@ -629,7 +566,6 @@ struct ProfileView: View {
 
     private func loadData() async {
         await appState.fetchUserProfile()
-        instagramHandle = appState.currentProfile?.instagramHandle?.replacingOccurrences(of: "@", with: "") ?? ""
         if hasAccess {
             await loadUnlockedAnalytics()
         }
@@ -648,10 +584,14 @@ struct ProfileView: View {
         guard let profile = appState.currentProfile else { return }
 
         let firstName = profile.firstName ?? "A climber"
-        let eloGrade = eloToGrade(profile.elo)
-        let globalRank = globalRankDisplay
-
-        let shareText = "Check out \(firstName)'s profile on Climb! Personal Grade: \(eloGrade) (Global Rank: \(globalRank)). Climb your way to the top!\n\nhttps://climb.side-eye.xyz"
+        let shareText: String
+        if hasAccess {
+            let eloGrade = eloToGrade(profile.elo)
+            let globalRank = globalRankDisplay
+            shareText = "Check out \(firstName)'s profile on Climb! Personal Grade: \(eloGrade) (Global Rank: \(globalRank)). Climb your way to the top!\n\nhttps://climb.side-eye.xyz"
+        } else {
+            shareText = "Check out \(firstName) on Climb! Climb your way to the top!\n\nhttps://climb.side-eye.xyz"
+        }
 
         let activityVC = UIActivityViewController(
             activityItems: [shareText],
@@ -660,6 +600,7 @@ struct ProfileView: View {
 
         if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
            let rootVC = windowScene.windows.first?.rootViewController {
+            activityVC.popoverPresentationController?.sourceView = rootVC.view
             rootVC.present(activityVC, animated: true)
         }
     }

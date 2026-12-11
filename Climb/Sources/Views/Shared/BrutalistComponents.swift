@@ -397,7 +397,6 @@ struct BrutalistInfoModal: View {
 
 /// Custom In-App Brutalist Instagram View Confirmation Modal
 struct BrutalistIgViewModal: View {
-    let handle: String
     let onOpen: () -> Void
     let onDismiss: () -> Void
 
@@ -415,11 +414,7 @@ struct BrutalistIgViewModal: View {
                     .foregroundColor(ClimbTheme.primaryColor)
                     .multilineTextAlignment(.center)
 
-                Text("@\(handle.replacingOccurrences(of: "@", with: ""))")
-                    .font(ClimbTheme.displayFont(size: 18))
-                    .foregroundColor(ClimbTheme.textMain)
-
-                Text("Would you like to open their Instagram profile now?")
+                Text("Tap below to open their profile in Instagram.")
                     .font(ClimbTheme.bodyFont(size: 14))
                     .foregroundColor(ClimbTheme.textMuted)
                     .multilineTextAlignment(.center)
