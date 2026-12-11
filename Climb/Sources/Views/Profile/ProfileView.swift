@@ -131,7 +131,7 @@ struct ProfileView: View {
                     .foregroundColor(ClimbTheme.primaryColor)
                     .shadow(color: .black, radius: 0, x: 2, y: 2)
 
-                Text("Unlock your complete Climb Report — see your 0–100 grade, live rankings, and which regions vote you highest and lowest.")
+                Text("Unlock your complete Climb Report to see your:")
                     .font(ClimbTheme.bodyFont(size: 13))
                     .foregroundColor(ClimbTheme.textMuted)
                     .multilineTextAlignment(.center)
@@ -143,13 +143,13 @@ struct ProfileView: View {
                 paywallFeatureRow(
                     icon: "chart.bar.fill",
                     title: "Personal Grade (0–100)",
-                    subtitle: "Exact rating score based on head-to-head votes",
+                    subtitle: "Exact rating based on head-to-head votes",
                     lockedBadge: "? / 100"
                 )
                 paywallFeatureRow(
                     icon: "trophy.fill",
-                    title: "Your Official Rankings",
-                    subtitle: "Global, Regional, and Club leaderboard positions",
+                    title: "Your Rankings",
+                    subtitle: "Global, Regional, and Club",
                     lockedBadge: "#?"
                 )
                 paywallFeatureRow(
@@ -167,7 +167,7 @@ struct ProfileView: View {
                     .foregroundColor(ClimbTheme.accentColor)
                     .shadow(color: .black, radius: 0, x: 2, y: 2)
 
-                Text("One-time purchase • Lifetime access")
+                Text("One-time purchase")
                     .font(ClimbTheme.bodyFont(size: 12))
                     .fontWeight(.bold)
                     .foregroundColor(ClimbTheme.textMuted)
@@ -205,7 +205,7 @@ struct ProfileView: View {
                     } else {
                         Image(systemName: "lock.open.fill")
                             .font(.system(size: 14))
-                        Text("Unlock Personal Grade (\(storeKit.gradeProduct?.displayPrice ?? "$0.99"))")
+                        Text("GET NOW")
                     }
                 }
             }
