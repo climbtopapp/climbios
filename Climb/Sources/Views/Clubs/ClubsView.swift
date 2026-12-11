@@ -17,18 +17,12 @@ struct ClubsView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Header
-            VStack(spacing: 4) {
-                Text("CLUBS")
-                    .font(ClimbTheme.logoFont(size: 44))
-                    .foregroundColor(ClimbTheme.primaryColor)
-                    .shadow(color: .black, radius: 0, x: 2, y: 2)
-
-                Text("Climb with your friends, school, or work.")
-                    .font(ClimbTheme.bodyFont(size: 13))
-                    .foregroundColor(ClimbTheme.textMuted)
-            }
-            .padding(.top, 16)
-            .padding(.bottom, 16)
+            Text("CLUBS")
+                .font(ClimbTheme.logoFont(size: 44))
+                .foregroundColor(ClimbTheme.primaryColor)
+                .shadow(color: .black, radius: 0, x: 2, y: 2)
+                .padding(.top, 16)
+                .padding(.bottom, 16)
 
             if appState.currentClubInfo != nil {
                 hasClubView
@@ -174,10 +168,6 @@ struct ClubsView: View {
                 VStack(spacing: 15) {
                     Text("Create a Club")
                         .font(ClimbTheme.displayFont(size: 24))
-
-                    Text("You can only create one club.")
-                        .font(ClimbTheme.bodyFont(size: 12))
-                        .foregroundColor(ClimbTheme.textMuted)
 
                     TextField("Club Name (e.g., UMich 2026)", text: $createName)
                         .font(ClimbTheme.bodyFont(size: 16))

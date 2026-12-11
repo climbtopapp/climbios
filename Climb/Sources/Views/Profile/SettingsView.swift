@@ -11,12 +11,31 @@ struct SettingsView: View {
     @State private var instagramHandle = ""
     @State private var votePref = "everyone"
     @State private var selectedCity: City?
+    @State private var originalFirstName = ""
+    @State private var originalInstagramHandle = ""
+    @State private var originalVotePref = "everyone"
+    @State private var originalStateName = ""
     @State private var isSaving = false
     @State private var showPhotoSourceDialog = false
     @State private var isPreparingPhoto = false
     @State private var showLogoutConfirm = false
     @State private var showDeleteConfirm = false
     @State private var showDeleteFinalConfirm = false
+
+    private var normalizedCurrentInstagram: String {
+        instagramHandle
+            .replacingOccurrences(of: "@", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasUnsavedChanges: Bool {
+        let currentName = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let currentState = selectedCity?.name ?? ""
+        return currentName != originalFirstName
+            || normalizedCurrentInstagram != originalInstagramHandle
+            || votePref != originalVotePref
+            || currentState != originalStateName
+    }
 
     var body: some View {
         NavigationView {
@@ -29,7 +48,6 @@ struct SettingsView: View {
                     votePrefSection
                     CityPickerView(selectedCity: $selectedCity)
                     appearanceSection
-                    saveButton
                     restorePurchasesButton
                     contactSupportButton
                     legalLinksSection
@@ -38,6 +56,13 @@ struct SettingsView: View {
                 }
                 .padding(20)
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if hasUnsavedChanges {
+                    stickySaveBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: hasUnsavedChanges)
             .background(ClimbTheme.bgSecondary)
             .navigationTitle("Edit Profile")
             .navigationBarTitleDisplayMode(.inline)
@@ -287,6 +312,19 @@ struct SettingsView: View {
         }
     }
 
+    private var stickySaveBar: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(ClimbTheme.borderColor)
+                .frame(height: 2)
+
+            saveButton
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+        }
+        .background(ClimbTheme.bgSecondary)
+    }
+
     private var saveButton: some View {
         Button(action: { Task { await saveSettings() } }) {
             if isSaving {
@@ -428,12 +466,23 @@ struct SettingsView: View {
     }
 
     private func loadCurrentValues() {
-        firstName = appState.currentProfile?.firstName ?? ""
-        instagramHandle = appState.currentProfile?.instagramHandle?.replacingOccurrences(of: "@", with: "") ?? ""
-        votePref = appState.currentProfile?.votePreference ?? "everyone"
-        if let stateName = appState.currentProfile?.state {
-            selectedCity = CITIES.first { $0.name == stateName }
-        }
+        let name = appState.currentProfile?.firstName ?? ""
+        let cleanIg = (appState.currentProfile?.instagramHandle ?? "")
+            .replacingOccurrences(of: "@", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let pref = appState.currentProfile?.votePreference ?? "everyone"
+        let stateName = appState.currentProfile?.state ?? ""
+        let matchedCity = stateName.isEmpty ? nil : CITIES.first { $0.name == stateName }
+
+        firstName = name
+        instagramHandle = cleanIg
+        votePref = pref
+        selectedCity = matchedCity
+
+        originalFirstName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        originalInstagramHandle = cleanIg
+        originalVotePref = pref
+        originalStateName = matchedCity?.name ?? ""
     }
 
     private func saveSettings() async {
@@ -443,15 +492,21 @@ struct SettingsView: View {
         }
 
         isSaving = true
+        let trimmedName = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanIg = normalizedCurrentInstagram
         do {
             try await appState.updateProfile(
-                firstName: firstName.trimmingCharacters(in: .whitespaces),
+                firstName: trimmedName,
                 votePref: votePref,
                 state: city.name,
                 lat: city.lat,
                 lng: city.lng
             )
-            _ = await appState.saveInstagramHandle(rawHandle: instagramHandle, silent: true)
+            _ = await appState.saveInstagramHandle(rawHandle: cleanIg, silent: true)
+            originalFirstName = trimmedName
+            originalInstagramHandle = cleanIg
+            originalVotePref = votePref
+            originalStateName = city.name
             appState.showToastMessage("Settings saved!", type: .success)
             dismiss()
             await appState.loadNextMatchup()

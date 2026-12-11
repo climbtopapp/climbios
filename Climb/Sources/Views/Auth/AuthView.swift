@@ -29,16 +29,10 @@ struct AuthView: View {
                 ZStack(alignment: .topTrailing) {
                     VStack(spacing: 20) {
                         // Header
-                        VStack(spacing: 4) {
-                            Text("CLIMB")
-                                .font(ClimbTheme.logoFont(size: 64))
-                                .foregroundColor(ClimbTheme.primaryColor)
-                                .shadow(color: .black, radius: 0, x: 4, y: 4)
-
-                            Text("Climb your way to the top.")
-                                .font(ClimbTheme.bodyFont(size: 14))
-                                .foregroundColor(ClimbTheme.textMuted)
-                        }
+                        Text("CLIMB")
+                            .font(ClimbTheme.logoFont(size: 64))
+                            .foregroundColor(ClimbTheme.primaryColor)
+                            .shadow(color: .black, radius: 0, x: 4, y: 4)
 
                         switch step {
                         case .welcome:

@@ -467,11 +467,6 @@ final class AppState: ObservableObject {
                 self.isLoading = false
             }
 
-            // Check StoreKit entitlement sync
-            if StoreKitManager.shared.isGradePurchased && !profile.hasGradePass {
-                await syncGradePurchaseToProfile()
-            }
-
             // Fetch club info & notifications concurrently for fast startup
             async let clubTask: () = fetchClubInfo()
             async let notifTask: () = fetchNotifications()
@@ -508,7 +503,7 @@ final class AppState: ObservableObject {
     }
 
     var hasGradeAccess: Bool {
-        StoreKitManager.shared.isGradePurchased || (currentProfile?.hasGradePass ?? false)
+        currentProfile?.hasGradePass ?? false
     }
 
     var isProfileComplete: Bool {
@@ -884,6 +879,9 @@ final class AppState: ObservableObject {
     /// Sync the $0.99 Personal Grade purchase to Supabase so web and iOS remain in sync
     @MainActor
     func syncGradePurchaseToProfile() async {
+        if currentProfile == nil {
+            await fetchUserProfile()
+        }
         guard var profile = currentProfile else { return }
         var currentUnlocked = profile.unlockedFeatures ?? []
         if !currentUnlocked.contains("grade_iap") {
@@ -902,7 +900,7 @@ final class AppState: ObservableObject {
             try await supabase
                 .from("profiles")
                 .update(GradeIapPayload(unlocked_features: currentUnlocked))
-                .eq("id", value: userId.uuidString)
+                .eq("id", value: userId.uuidString.lowercased())
                 .execute()
         } catch {
             print("Failed to sync Personal Grade purchase to DB: \(error)")

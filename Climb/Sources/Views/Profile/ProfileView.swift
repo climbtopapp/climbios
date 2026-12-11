@@ -14,7 +14,7 @@ struct ProfileView: View {
     @State private var isSavingIg = false
 
     private var hasAccess: Bool {
-        storeKit.isGradePurchased || (appState.currentProfile?.hasGradePass ?? false)
+        appState.hasGradeAccess
     }
 
     var body: some View {
@@ -47,12 +47,20 @@ struct ProfileView: View {
         .task {
             await loadData()
         }
-        .onChange(of: storeKit.isGradePurchased) { _, purchased in
-            if purchased {
+        .onChange(of: storeKit.liveTransactionPurchaseCount) { _, _ in
+            Task {
+                await appState.syncGradePurchaseToProfile()
+                await loadUnlockedAnalytics()
+            }
+        }
+        .onChange(of: hasAccess) { _, unlocked in
+            if unlocked {
                 Task {
-                    await appState.syncGradePurchaseToProfile()
                     await loadUnlockedAnalytics()
                 }
+            } else {
+                rankStats = nil
+                regionalStats = []
             }
         }
     }
@@ -75,17 +83,10 @@ struct ProfileView: View {
                     .stroke(ClimbTheme.borderColor, lineWidth: 2)
             )
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(appState.currentProfile?.firstName ?? maskEmail(appState.currentProfile?.email))
-                    .font(ClimbTheme.displayFont(size: 20))
-                    .foregroundColor(ClimbTheme.textMain)
-                    .lineLimit(1)
-
-                Text("Region: \(appState.currentProfile?.state ?? "Unknown")")
-                    .font(ClimbTheme.bodyFont(size: 12))
-                    .foregroundColor(ClimbTheme.textMuted)
-                    .lineLimit(1)
-            }
+            Text(appState.currentProfile?.firstName ?? maskEmail(appState.currentProfile?.email))
+                .font(ClimbTheme.displayFont(size: 20))
+                .foregroundColor(ClimbTheme.textMain)
+                .lineLimit(1)
 
             Spacer()
 
@@ -440,17 +441,11 @@ struct ProfileView: View {
 
     private var regionalInsightsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("REGIONAL VOTE INSIGHTS")
-                    .font(ClimbTheme.bodyFont(size: 15))
-                    .fontWeight(.bold)
-                    .foregroundColor(ClimbTheme.primaryColor)
-                    .tracking(1)
-
-                Text("Which regions vote you most highly and least highly")
-                    .font(ClimbTheme.bodyFont(size: 12))
-                    .foregroundColor(ClimbTheme.textMuted)
-            }
+            Text("REGIONAL VOTE INSIGHTS")
+                .font(ClimbTheme.bodyFont(size: 15))
+                .fontWeight(.bold)
+                .foregroundColor(ClimbTheme.primaryColor)
+                .tracking(1)
 
             if isLoadingData {
                 HStack {

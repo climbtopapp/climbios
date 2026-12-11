@@ -12,6 +12,7 @@ final class StoreKitManager: ObservableObject {
     static let gradeAppleID = "6792864994"
 
     @Published private(set) var isGradePurchased: Bool = false
+    @Published private(set) var liveTransactionPurchaseCount: Int = 0
     @Published private(set) var gradeProduct: Product? = nil
     @Published var isLoading: Bool = false
     @Published var errorMessage: String? = nil
@@ -146,6 +147,7 @@ final class StoreKitManager: ObservableObject {
                     if transaction.productID == Self.gradeProductID && transaction.revocationDate == nil {
                         await MainActor.run {
                             self.isGradePurchased = true
+                            self.liveTransactionPurchaseCount += 1
                         }
                     }
                     await transaction.finish()

@@ -23,18 +23,12 @@ struct LeaderboardView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Header
-            VStack(spacing: 4) {
-                Text("SUMMIT")
-                    .font(ClimbTheme.logoFont(size: 44))
-                    .foregroundColor(ClimbTheme.primaryColor)
-                    .shadow(color: .black, radius: 0, x: 2, y: 2)
-
-                Text("Rankings update every hour")
-                    .font(ClimbTheme.bodyFont(size: 13))
-                    .foregroundColor(ClimbTheme.textMuted)
-            }
-            .padding(.top, 16)
-            .padding(.bottom, 16)
+            Text("SUMMIT")
+                .font(ClimbTheme.logoFont(size: 44))
+                .foregroundColor(ClimbTheme.primaryColor)
+                .shadow(color: .black, radius: 0, x: 2, y: 2)
+                .padding(.top, 16)
+                .padding(.bottom, 16)
 
             // Tabs
             BrutalistTabs(

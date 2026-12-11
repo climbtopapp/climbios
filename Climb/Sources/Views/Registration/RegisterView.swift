@@ -86,7 +86,6 @@ struct RegisterView: View {
                 label: "First Name",
                 text: $firstName,
                 placeholder: "Your first name",
-                hint: "Your first name will be public.",
                 autocapitalization: .words,
                 textContentType: .givenName
             )
@@ -389,15 +388,6 @@ struct RegisterView: View {
             }
             .buttonStyle(BrutalistSecondaryButtonStyle())
             .disabled(isPreparingPhoto)
-
-            Text("Your photo will be cropped and compressed.")
-                .font(ClimbTheme.bodyFont(size: 12))
-                .foregroundColor(ClimbTheme.textMuted)
-
-            Text("Required: A photo of your face. It will be public and voted on by others.")
-                .font(ClimbTheme.bodyFont(size: 12))
-                .fontWeight(.bold)
-                .foregroundColor(ClimbTheme.errorColor)
 
             HStack(spacing: 10) {
                 Button("Back") {
