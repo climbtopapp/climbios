@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Authentication flow — sign up / log in with magic link
+/// Authentication flow — sign up / log in with 6-digit email verification code
 /// Matches the web's screen-auth with 3 steps
 struct AuthView: View {
     @EnvironmentObject var appState: AppState
@@ -159,7 +159,7 @@ struct AuthView: View {
                 label: isSignUp ? "Create Account Email" : "Email Address",
                 text: $email,
                 placeholder: "you@example.com",
-                hint: isSignUp ? "Enter your email to create a new account." : "Enter your email to log into your account.",
+                hint: isSignUp ? "Enter your email to receive a 6-digit sign-up code." : "Enter your email to receive a 6-digit login code.",
                 keyboardType: .emailAddress,
                 autocapitalization: .never
             )
@@ -169,7 +169,7 @@ struct AuthView: View {
                     ProgressView()
                         .tint(.black)
                 } else {
-                    Text(isSignUp ? "Send Sign Up Link" : "Send Login Link")
+                    Text(isSignUp ? "Send Sign Up Code" : "Send Login Code")
                 }
             }
             .buttonStyle(BrutalistPrimaryButtonStyle(isFullWidth: true))

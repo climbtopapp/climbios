@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 
 /// 6-step registration wizard matching the web's screen-register
 struct RegisterView: View {
@@ -15,11 +14,10 @@ struct RegisterView: View {
     @State private var selectedCity: City?
     @State private var selectedGender = ""
     @State private var selectedVotePref = ""
-    @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var croppedImageData: Data?
     @State private var previewImage: UIImage?
-    @State private var showCropper = false
-    @State private var rawImage: UIImage?
+    @State private var showPhotoSourceDialog = false
+    @State private var isPreparingPhoto = false
     @State private var isSubmitting = false
     @State private var leftRotation = Double.random(in: -2...2)
     @State private var rightRotation = Double.random(in: -2...2)
@@ -53,26 +51,21 @@ struct RegisterView: View {
             }
             .padding(24)
         }
-        .sheet(isPresented: $showCropper) {
-            if let img = rawImage {
-                ImageCropperView(image: img) { cropped in
-                    if let data = cropped.jpegData(compressionQuality: 0.85) {
-                        croppedImageData = data
-                        previewImage = cropped
-                    }
-                    showCropper = false
+        .photoSelectionFlow(
+            showSourceDialog: $showPhotoSourceDialog,
+            isPreparingPhoto: $isPreparingPhoto,
+            onError: { message in
+                appState.showToastMessage(message, type: .error)
+            },
+            onCropped: { cropped in
+                if let data = cropped.jpegData(compressionQuality: 0.85) {
+                    croppedImageData = data
+                    previewImage = cropped
+                } else {
+                    appState.showToastMessage("Could not prepare cropped photo.", type: .error)
                 }
             }
-        }
-        .onChange(of: selectedPhotoItem) { _, newItem in
-            Task {
-                if let data = try? await newItem?.loadTransferable(type: Data.self),
-                   let uiImage = UIImage(data: data) {
-                    rawImage = uiImage
-                    showCropper = true
-                }
-            }
-        }
+        )
     }
 
     // MARK: - Step 1: Name
@@ -366,7 +359,10 @@ struct RegisterView: View {
 
             // Preview
             ZStack {
-                if let preview = previewImage {
+                if isPreparingPhoto {
+                    ProgressView()
+                        .tint(ClimbTheme.primaryColor)
+                } else if let preview = previewImage {
                     Image(uiImage: preview)
                         .resizable()
                         .scaledToFill()
@@ -388,10 +384,11 @@ struct RegisterView: View {
                     .foregroundColor(ClimbTheme.borderColor)
             )
 
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                Text("Choose Photo")
+            Button(action: { showPhotoSourceDialog = true }) {
+                Text(isPreparingPhoto ? "Loading Photo..." : "Choose Photo")
             }
             .buttonStyle(BrutalistSecondaryButtonStyle())
+            .disabled(isPreparingPhoto)
 
             Text("Your photo will be cropped and compressed.")
                 .font(ClimbTheme.bodyFont(size: 12))

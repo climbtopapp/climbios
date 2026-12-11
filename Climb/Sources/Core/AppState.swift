@@ -633,12 +633,13 @@ final class AppState: ObservableObject {
             return urlString
         }
 
+        let lowerUserId = userId.uuidString.lowercased()
         let fileName = "\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
-        let filePath = "\(userId.uuidString)/\(fileName)"
+        let filePath = "\(lowerUserId)/\(fileName)"
 
         try await supabase.storage
             .from("avatars")
-            .upload(filePath, data: imageData, options: .init(cacheControl: "604800", contentType: "image/jpeg"))
+            .upload(filePath, data: imageData, options: .init(cacheControl: "604800", contentType: "image/jpeg", upsert: true))
 
         let publicURL = try supabase.storage
             .from("avatars")
@@ -649,7 +650,7 @@ final class AppState: ObservableObject {
         try await supabase
             .from("profiles")
             .update(["avatar_url": urlString])
-            .eq("id", value: userId.uuidString)
+            .eq("id", value: lowerUserId)
             .execute()
 
         currentProfile?.avatarUrl = urlString
@@ -666,13 +667,14 @@ final class AppState: ObservableObject {
             return
         }
 
-        // 1. Upload avatar
+        // 1. Upload avatar (lowercase UUID matches Supabase auth.uid()::text)
+        let lowerUserId = userId.uuidString.lowercased()
         let fileName = "\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
-        let filePath = "\(userId.uuidString)/\(fileName)"
+        let filePath = "\(lowerUserId)/\(fileName)"
 
         try await supabase.storage
             .from("avatars")
-            .upload(filePath, data: imageData, options: .init(contentType: "image/jpeg"))
+            .upload(filePath, data: imageData, options: .init(cacheControl: "604800", contentType: "image/jpeg", upsert: true))
 
         let publicURL = try supabase.storage
             .from("avatars")
@@ -680,12 +682,12 @@ final class AppState: ObservableObject {
 
         let urlString = publicURL.absoluteString
 
-        // 2. Update profile
+        // 2. Update profile (or upsert if handle_new_user row is missing)
         let cleanedIg = (instagramHandle ?? "")
             .replacingOccurrences(of: "@", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        var updatePayload: [String: String] = [
+        var profilePayload: [String: String] = [
             "avatar_url": urlString,
             "first_name": firstName,
             "gender": gender,
@@ -695,14 +697,25 @@ final class AppState: ObservableObject {
             "longitude": String(lng)
         ]
         if !cleanedIg.isEmpty {
-            updatePayload["instagram_handle"] = cleanedIg
+            profilePayload["instagram_handle"] = cleanedIg
         }
 
-        try await supabase
-            .from("profiles")
-            .update(updatePayload)
-            .eq("id", value: userId.uuidString)
-            .execute()
+        if currentProfile != nil {
+            try await supabase
+                .from("profiles")
+                .update(profilePayload)
+                .eq("id", value: lowerUserId)
+                .execute()
+        } else {
+            profilePayload["id"] = lowerUserId
+            if let email = currentUser?.email, !email.isEmpty {
+                profilePayload["email"] = email
+            }
+            try await supabase
+                .from("profiles")
+                .upsert(profilePayload, onConflict: "id")
+                .execute()
+        }
 
         userState = state
         userVotePreference = votePref

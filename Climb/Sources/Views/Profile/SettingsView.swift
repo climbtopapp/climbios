@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 
 /// Settings modal/sheet
 /// Matches the web's settings-modal
@@ -13,9 +12,8 @@ struct SettingsView: View {
     @State private var votePref = "everyone"
     @State private var selectedCity: City?
     @State private var isSaving = false
-    @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var rawImage: UIImage?
-    @State private var showCropper = false
+    @State private var showPhotoSourceDialog = false
+    @State private var isPreparingPhoto = false
     @State private var showLogoutConfirm = false
     @State private var showDeleteConfirm = false
     @State private var showDeleteFinalConfirm = false
@@ -54,23 +52,16 @@ struct SettingsView: View {
             }
         }
         .onAppear { loadCurrentValues() }
-        .onChange(of: selectedPhotoItem) { _, newItem in
-            Task {
-                if let data = try? await newItem?.loadTransferable(type: Data.self),
-                   let uiImage = UIImage(data: data) {
-                    rawImage = uiImage
-                    showCropper = true
-                }
+        .photoSelectionFlow(
+            showSourceDialog: $showPhotoSourceDialog,
+            isPreparingPhoto: $isPreparingPhoto,
+            onError: { message in
+                appState.showToastMessage(message, type: .error)
+            },
+            onCropped: { cropped in
+                Task { await uploadNewPhoto(cropped) }
             }
-        }
-        .sheet(isPresented: $showCropper) {
-            if let img = rawImage {
-                ImageCropperView(image: img) { cropped in
-                    Task { await uploadNewPhoto(cropped) }
-                    showCropper = false
-                }
-            }
-        }
+        )
         .alert("Sign Out", isPresented: $showLogoutConfirm) {
             Button("Sign Out", role: .destructive) {
                 Task {
@@ -120,10 +111,11 @@ struct SettingsView: View {
                     .foregroundColor(ClimbTheme.borderColor)
             )
 
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                Text("Change Photo")
+            Button(action: { showPhotoSourceDialog = true }) {
+                Text(isPreparingPhoto ? "Loading Photo..." : "Change Photo")
             }
             .buttonStyle(BrutalistSmallButtonStyle())
+            .disabled(isPreparingPhoto)
         }
     }
 
